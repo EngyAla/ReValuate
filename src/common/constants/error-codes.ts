@@ -1,0 +1,29 @@
+/**
+ * Stable, client-facing error codes.
+ *
+ * They are part of the API contract (docs/api-specification.md §1.2) and must
+ * never be renamed without a documented breaking change. Messages stay
+ * human-readable; the code is what clients branch on.
+ */
+export const ErrorCode = {
+  VALIDATION_FAILED: 'VALIDATION_FAILED',
+  BAD_REQUEST: 'BAD_REQUEST',
+  UNAUTHENTICATED: 'UNAUTHENTICATED',
+  FORBIDDEN: 'FORBIDDEN',
+  NOT_FOUND: 'NOT_FOUND',
+  CONFLICT: 'CONFLICT',
+  EMAIL_ALREADY_REGISTERED: 'EMAIL_ALREADY_REGISTERED',
+  INVALID_CREDENTIALS: 'INVALID_CREDENTIALS',
+  INVALID_REFRESH_TOKEN: 'INVALID_REFRESH_TOKEN',
+  RESET_TOKEN_INVALID: 'RESET_TOKEN_INVALID',
+  RATE_LIMITED: 'RATE_LIMITED',
+  UNSUPPORTED_MEDIA_TYPE: 'UNSUPPORTED_MEDIA_TYPE',
+  FILE_TOO_LARGE: 'FILE_TOO_LARGE',
+  UPLOAD_FAILED: 'UPLOAD_FAILED',
+  IMAGE_STORAGE_NOT_CONFIGURED: 'IMAGE_STORAGE_NOT_CONFIGURED',
+  MAIL_DELIVERY_NOT_CONFIGURED: 'MAIL_DELIVERY_NOT_CONFIGURED',
+  SERVICE_UNAVAILABLE: 'SERVICE_UNAVAILABLE',
+  INTERNAL_ERROR: 'INTERNAL_ERROR',
+} as const;
+
+export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

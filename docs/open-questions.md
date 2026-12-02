@@ -23,7 +23,7 @@ Nothing here was invented during the analysis; each gap was deliberately left op
 | OQ-08 | Colours: one or many? Material / cut / pattern lists? Shoe sizes? | **P0** | Rahma H. | Migration + ML input |
 | OQ-09 | Condition 1–5 → display label mapping | P0 | Rahma A. / Rahma H. | Catalog, detail, dashboard |
 | OQ-10 | Email verification at registration? | P1 | Product | Phase 1 |
-| OQ-11 | How is the password-reset link delivered? | P1 | Engy / Product | Phase 1 or 6 |
+| OQ-11 | How is the password-reset link delivered? | P1 | Engy / Product | Resolved as SMTP contract; provider + screen TBD |
 | OQ-12 | Seller rating + reviews: display-only or modelled? | P1 | Product | SCR-08 contract |
 | OQ-13 | "Children" has no catalog chip | P2 | Rahma A. | Frontend only |
 | OQ-14 | Price-range filter: permanently removed? | P2 | Rahma A. | Phase 3 |
@@ -43,9 +43,9 @@ Nothing here was invented during the analysis; each gap was deliberately left op
 | OQ-28 | Are confidence scores wanted? | P2 | Rahma Hosam | Response shape |
 | OQ-29 | Re-verify email on change? | P1 | Product | Phase 1 |
 | OQ-30 | Country: constant or editable? | P2 | Rahma A. | Profile contract |
-| OQ-31 | Is there an admin role? | P1 | Product | AuthZ design |
+| OQ-31 | Is there an admin role? | P1 | Product | Resolved: no role column in the identity schema |
 | OQ-32 | Are price categories in EGP? | P1 | Rahma Hosam | Labels + docs |
-| OQ-33 | Where are images stored? | P1 | Engy | Phase 2 |
+| OQ-33 | Where are images stored? | P1 | Engy | Avatar storage resolved (Cloudinary); product images TBD |
 | OQ-34 | Which fields does catalog search cover? | P1 | Rahma A. / Product | Phase 3 |
 | OQ-35 | Does the catalog include my own / already-sold items? | P1 | Product | Phase 3 |
 | OQ-36 | What does "Sort by: Recommended" mean? | P1 | Product / Rahma H. | Phase 3 |
@@ -304,6 +304,12 @@ endpoints, defer delivery; (c) drop the feature from MVP (but the button exists 
 
 **Recommendation:** (b) now, (a) before any real deployment. Add the missing reset page to UX's backlog.
 
+**Resolved for F-04 (implementation):** delivery is a transport contract, not a hardcoded provider. The endpoints use
+SMTP configured through `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` / `SMTP_USER` / `SMTP_PASSWORD` / `SMTP_FROM`,
+link to `${PASSWORD_RESET_URL}?token=…`, and treat a missing host as a configuration error: development logs a warning
+with a **masked** recipient and no token, production answers `503 MAIL_DELIVERY_NOT_CONFIGURED`. Still open: which
+provider production uses, the from-address, and the reset screen itself.
+
 **Owner:** Engy (provider choice) + Rahma AbdElaleem (screen).
 
 ---
@@ -323,6 +329,9 @@ No admin screen, no role field, no moderation queue. The profile says `Buyer & s
 
 **Recommendation:** single role (`USER`) in MVP; do not add a `role` column until an admin surface is designed.
 Note that soft delete (OQ-22) and moderation (OQ-23) are the two features that would force it.
+
+**Resolved for F-00 – F-06:** the identity schema ships without a `role` column. The profile response carries a static
+`roleLabel: "Buyer & seller"`, which is presentation only and cannot be used for authorisation.
 
 **Owner:** Product.
 
@@ -455,6 +464,12 @@ S3-compatible bucket, or a hosted service (Cloudinary/Supabase storage). Prisma 
 
 **Recommendation:** local disk with a config-swappable storage port for development, object storage before any real
 deployment. Decide before phase 2 — the DB only stores `url` + `key`, so the swap is contained.
+
+**Resolved for avatars (F-06):** Cloudinary through the official Node SDK, configured by `CLOUDINARY_CLOUD_NAME`,
+`CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` and `CLOUDINARY_FOLDER` (folder `${CLOUDINARY_FOLDER}/profiles`). The
+`users` table stores `profile_image_url` plus `profile_image_public_id`, never the bytes, and the client only ever sees
+the secure URL. Missing credentials degrade to `503` instead of a crash. **Still open:** product images (phase 2) and
+the 10 MB ceiling for them.
 
 **Owner:** Engy.
 

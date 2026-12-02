@@ -1,0 +1,80 @@
+// ReValuate backend - Prisma 7 schema
+// Scope: F-00 (foundation), F-01..F-04 (authentication), F-05..F-06 (profile).
+// Product, prediction and evaluation models are intentionally not defined yet.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// A member of the platform. Every account is both buyer and seller; there is
+/// no role concept in the MVP (see docs/open-questions.md OQ-31).
+model User {
+  id       String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  fullName String  @map("full_name") @db.VarChar(80)
+  /// Stored lower-cased; uniqueness is enforced on the normalised value.
+  email    String  @unique @db.VarChar(254)
+  /// bcrypt hash. Never serialised to any API response.
+  passwordHash String @map("password_hash") @db.VarChar(255)
+
+  city    String? @db.VarChar(80)
+  country String? @db.VarChar(60)
+
+  /// Cloudinary delivery URL and the public id required to delete/replace it.
+  profileImageUrl      String? @map("profile_image_url") @db.VarChar(512)
+  profileImagePublicId String? @map("profile_image_public_id") @db.VarChar(255)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  refreshTokens       RefreshToken[]
+  passwordResetTokens PasswordResetToken[]
+
+  @@map("users")
+}
+
+/// One issued refresh session. Only a SHA-256 hash of the opaque token is
+/// stored, so a database leak cannot be replayed as a valid session.
+model RefreshToken {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+
+  userId String @map("user_id") @db.Uuid
+
+  /// SHA-256 hex digest of the opaque refresh token (64 chars).
+  tokenHash  String  @unique @map("token_hash") @db.VarChar(64)
+  /// Reflects the "Remember me" checkbox and selects the TTL that was applied.
+  rememberMe Boolean @default(false) @map("remember_me")
+
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+/// Single-use password reset token. Only a SHA-256 hash is stored.
+model PasswordResetToken {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+
+  userId String @map("user_id") @db.Uuid
+
+  /// SHA-256 hex digest of the opaque reset token (64 chars).
+  tokenHash String @unique @map("token_hash") @db.VarChar(64)
+
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("password_reset_tokens")
+}

@@ -18,6 +18,10 @@ Effort is expressed as **S / M / L**, not calendar dates — the team sizes its 
 Phases 0–2 are the critical path. Phase 5 is where schedule risk concentrates, because it depends on an external
 contract (OQ-18).
 
+**Delivered so far:** phase 0 and phase 1 up to F-06 are implemented and verified (build, 35 unit tests, 42 e2e
+tests). The global authentication guard exists and is fail-closed; the ownership guard proper (F-24) arrives with the
+first product endpoint. F-04 shipped with the SMTP contract in place instead of waiting for phase 6.
+
 ---
 
 ## Phase 0 — Foundation & conventions
@@ -28,25 +32,30 @@ contract (OQ-18).
 
 1. NestJS project with strict TypeScript, ESLint and formatter matching team norms.
 2. `.env` / `.env.example` split; `.env` git-ignored from the first commit.
-3. Prisma 7 set-up with the PostgreSQL **driver adapter**, `PrismaService`, and the Neon pooled + direct URLs.
+3. Prisma 7 set-up: `prisma.config.ts`, the `prisma-client` generator with an explicit output, the PostgreSQL
+   **driver adapter** (`@prisma/adapter-pg`) and a `PrismaService` that connects during module init.
 4. Global `ValidationPipe` (`whitelist`, `forbidNonWhitelisted`, `transform`) and a global exception filter that emits
    the error envelope from `api-specification.md` §1.2.
 5. Response envelope interceptor.
 6. Request-id middleware + `X-Request-Id` header.
-7. Swagger at `/api/docs` with a bearer-auth definition.
+7. Swagger at `/docs` with a bearer-auth definition (enabled by `SWAGGER_ENABLED`).
 8. `GET /health` with a database ping.
-9. `prisma/migrations/0001_init` — the full schema from `database-design.md` §4 (see the phase-2 caveat below).
+9. `prisma/migrations/20261201213448_init_identity` — the identity tables only (option B below); the product
+   tables land in phase 2 with their own migration.
 
 **Files (expected shape)**
 
 ```
 src/main.ts
 src/app.module.ts
-src/common/{interceptors,guards,filters,decorators,dto}/
+src/app.setup.ts
+src/config/{configuration.ts,config.module.ts,env.ts,env.validation.ts}
+src/common/{interceptors,guards,filters,decorators,middleware,exceptions,constants,types,utils,validators}/
 src/prisma/{prisma.module.ts,prisma.service.ts}
 src/health/{health.module.ts,health.controller.ts}
 prisma/schema.prisma
-prisma/migrations/0001_init/migration.sql
+prisma/migrations/20261201213448_init_identity/migration.sql
+prisma.config.ts
 .env.example
 ```
 
@@ -60,13 +69,9 @@ prisma/migrations/0001_init/migration.sql
 
 **Caveat / decision point**
 
-`0001_init` needs the schema. Three of its columns depend on unresolved questions: `listing_price` (OQ-17),
-colours modelling (OQ-08) and `status` (OQ-22). Two options:
-
-- **(A) recommended** — answer OQ-17, OQ-08, OQ-22 during phase 0 and ship the real schema once.
-- **(B)** ship the schema without those three, add them in phase 2's own migration.
-
-Do not use `db push` to unblock either way.
+Option **(B)** was taken: the first migration contains `users`, `refresh_tokens` and `password_reset_tokens` only.
+`listing_price` (OQ-17), the colour modelling (OQ-08) and `status` (OQ-22) are product concerns and are decided when
+phase 2 starts, so the identity slice ships without waiting for them. Do not use `db push` to unblock either way.
 
 **Gate:** the above tests pass on a Neon dev branch, and Swagger renders every route.
 
@@ -83,10 +88,12 @@ Do not use `db push` to unblock either way.
 3. `F-03` logout with revocation.
 4. `F-24` the ownership guard/decorator — written here even though it is only *used* in phase 2.
 5. `F-05` read profile, `F-06` update profile.
-6. `F-04` forgot/reset password — only if OQ-11 is answered (otherwise defer to phase 6).
+6. `F-04` forgot/reset password — shipped with the SMTP contract; a missing `SMTP_HOST` is a configuration error,
+   not a code change.
 
-**Files:** `src/auth/*`, `src/users/*`, `src/common/decorators/current-user.decorator.ts`,
-`src/common/guards/jwt-auth.guard.ts`, plus `refresh_tokens` / `password_reset_tokens` migrations if not in `0001`.
+**Files:** `src/auth/*`, `src/users/*`, `src/mail/*` (SMTP transport), `src/cloudinary/*` (avatar storage),
+`src/common/decorators/current-user.decorator.ts`, `src/common/guards/jwt-auth.guard.ts`, plus the
+`refresh_tokens` / `password_reset_tokens` tables in the identity migration.
 
 **Tests (per endpoint: success + failure + edge)**
 
@@ -104,6 +111,8 @@ Do not use `db push` to unblock either way.
 | `PATCH /users/me` empty body | 400 |
 | `PATCH /users/me` email owned by another user | 409 |
 | Password hash never logged | assert the log output in the test |
+| Avatar upload with wrong magic bytes | 415 even when the file claims `image/png` |
+| Avatar upload with Cloudinary unset | 503 `IMAGE_STORAGE_NOT_CONFIGURED`, nothing persisted |
 
 **Gate:** the whole matrix green; a grep over logs and responses finds no token or hash.
 
@@ -303,6 +312,10 @@ feat(catalog): add search, facets, sorting and pagination
 Rules: `schema.prisma` + its migration + the service change in the *same* commit; never commit `.env`; never amend a
 pushed commit; no `--no-verify`.
 
+**State of the working tree:** the phase 0 + phase 1 slice is implemented but **not committed** — the repository
+owner reviews and performs every Git operation. The messages above describe the intended granularity; splitting the
+slice along `chore: bootstrap…`, `feat(auth)…`, `feat(users)…` keeps each feature reviewable on its own.
+
 ---
 
 ## 4. Definition of done (every feature)
@@ -315,6 +328,7 @@ A feature is done only when **all** of the following are true:
 - [ ] Swagger decorators present, responses documented, examples realistic.
 - [ ] Postman request with success + failure assertions.
 - [ ] Automated tests: happy path, at least two failure paths, at least one edge case.
+- [ ] `npm run build`, `npx jest` and `npm run test:e2e` executed, with the output reported — never "should pass".
 - [ ] No secret, hash or token in any response, log or error message.
 - [ ] No unrelated refactor bundled into the commit.
 - [ ] Behaviour that deviates from the screens is recorded in `open-questions.md`.

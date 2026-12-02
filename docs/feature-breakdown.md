@@ -47,6 +47,10 @@ completeness, `P2` = deferred pending a decision.
 > predictions are still landing; the KPI numbers simply become meaningful once F-21 ships. If the team prefers,
 > F-23 can move after F-22 with no design change.
 
+**Implementation status of this slice:** F-00, F-01, F-02, F-03, F-04, F-05 and F-06 are implemented and verified
+(`npm run build`, 35 unit tests, 42 end-to-end tests against a migrated PostgreSQL instance). F-07 onwards are
+planned. Where the shipped behaviour deliberately differs, the acceptance criterion below carries a note.
+
 ---
 
 ## 2. Dependency graph
@@ -92,6 +96,8 @@ Legend: **AC** = acceptance criteria. Every AC below is testable and should appe
 
 ### F-00 — Project foundation & API conventions
 
+**Status: implemented.**
+
 Bootstrap the NestJS application, Prisma 7 client with the PostgreSQL driver adapter, configuration validation,
 global validation pipe, global exception filter, response envelope, request logging, Swagger, and a health endpoint.
 
@@ -110,6 +116,8 @@ global validation pipe, global exception filter, response envelope, request logg
 
 ### F-01 — Register account
 
+**Status: implemented.**
+
 **AC**
 1. `POST /auth/register` with name, email, password (and client-only `confirmPassword`) → `201`.
 2. Password shorter than 8, or without a letter or digit → `400` with the rule violated.
@@ -126,9 +134,12 @@ global validation pipe, global exception filter, response envelope, request logg
 
 ### F-02 — Login + refresh session
 
+**Status: implemented.**
+
 **AC**
 1. `POST /auth/login` valid credentials → `200` with `accessToken`, `refreshToken`, `user`.
-2. Unknown email **and** wrong password both → `401` `"Invalid email or password"` — indistinguishable text and timing.
+2. Unknown email **and** wrong password both → `401 INVALID_CREDENTIALS` with the same message and comparable
+   timing (a dummy bcrypt hash is verified when the account does not exist).
 3. `rememberMe: true` issues a longer refresh lifetime than `false`; both documented (OQ-03).
 4. Refresh token is persisted (hashed) and revocable; rotation on use (old token invalidated).
 5. `POST /auth/refresh` with a valid token → new pair; with an expired/revoked token → `401`.
@@ -138,14 +149,19 @@ global validation pipe, global exception filter, response envelope, request logg
 
 ### F-03 — Logout
 
+**Status: implemented.**
+
 **AC**
 1. `POST /auth/logout` revokes the presented refresh token → `204`.
 2. After logout, `POST /auth/refresh` with the revoked token → `401`.
-3. Logout without a valid access token → `401`; with an unknown/expired refresh token → `204` (idempotent).
+3. Logout is public because the refresh token identifies the session: a missing token → `400`; an unknown or
+   already revoked token → `204` (idempotent). This keeps logout usable after the access token has expired.
 
 ---
 
 ### F-04 — Forgot / reset password (P1)
+
+**Status: implemented.**
 
 **AC**
 1. `POST /auth/forgot-password` with any email → `202` and the same body/text regardless of existence.
@@ -156,16 +172,23 @@ global validation pipe, global exception filter, response envelope, request logg
 5. Invalid/expired/reused token → `400` with a generic message.
 6. New password is validated by the same rules as registration.
 
-**Blocked by:** OQ-11 (no mail provider in the stack; token delivery mechanism must be chosen).
-No reset screen exists, so the flow is API-complete but UI-pending.
+**Mail delivery:** OQ-11 is answered at the implementation level by the SMTP contract (`SMTP_HOST`, `SMTP_PORT`,
+`SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`). No provider is hardcoded. Without `SMTP_HOST` the app
+starts and the send is skipped: development logs a warning with a masked recipient and **never** the token, and
+production answers `503 MAIL_DELIVERY_NOT_CONFIGURED` instead of pretending to send. The provider identity itself
+remains an operational choice. No reset screen exists, so the flow is API-complete but UI-pending.
 
 ---
 
 ### F-05 — Read own profile
 
+**Status: implemented.**
+
 **AC**
 1. `GET /users/me` → identity card data: `fullName`, `email`, `city`, `country`, `profileImageUrl`,
    `roleLabel` ("Buyer & seller"), plus counters `productCount` and `evaluationCount` for the two shortcut cards.
+   *As built:* the counters are deferred to F-12/F-22, when the product and evaluation tables exist; until then the
+   fields are **absent** rather than zero, so the UI cannot display a number that is quietly wrong.
 2. Requires a valid access token (`401` otherwise).
 3. Response never contains `passwordHash`, token values, or internal flags.
 
@@ -173,13 +196,19 @@ No reset screen exists, so the flow is API-complete but UI-pending.
 
 ### F-06 — Update own profile
 
+**Status: implemented.**
+
 **AC**
-1. `PATCH /users/me` accepts `fullName`, `email`, `city`, `profileImageUrl` — all optional, at least one required.
+1. `PATCH /users/me` accepts `fullName`, `email`, `city` — all optional, at least one required. The avatar is
+   changed only through `POST /users/me/avatar` / `DELETE /users/me/avatar`, so an image URL can never be injected.
 2. Empty string / whitespace-only values → `400`.
 3. Email changed to another user's → `409`; unchanged email → accepted silently (idempotent).
 4. Name length bounded (2–80), city bounded (2–80).
 5. Response returns the updated profile in the same shape as F-05.
 6. Partial updates do not null out untouched fields.
+7. Unknown fields (`role`, `status`, `id`, `passwordHash`, `country`) → `400`, never silently ignored.
+8. Avatar upload accepts JPEG/PNG/WebP detected from the bytes, rejects anything larger than
+   `UPLOAD_AVATAR_MAX_BYTES` with `413`, and answers `503` when Cloudinary is not configured.
 
 **Open dependency:** OQ-29 (re-verification on email change), OQ-30 (country constant).
 

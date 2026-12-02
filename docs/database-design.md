@@ -1,7 +1,9 @@
 # ReValuate — Database Design
 
 Target: **PostgreSQL (Neon)** via **Prisma ORM 7** with the **PostgreSQL driver adapter**.
-No schema file, migration, or database has been created — this is the design for review.
+
+Features **F-00 to F-06** are implemented: `prisma/schema.prisma` holds the three identity tables and migration
+`20261201213448_init_identity` is applied. Tables from §4.4 onwards are still design-only and land with F-07+.
 
 Prisma 7 constraints that shape this design (`AGENTS.md` §3):
 
@@ -184,55 +186,71 @@ Conventions: `id` = `uuid` PK with `gen_random_uuid()` default; `createdAt` / `u
 
 ### 4.1 `users`
 
+**Status: implemented.**
+
 | Column | Type | Constraints | Notes |
 | --- | --- | --- | --- |
-| `id` | uuid | PK | |
+| `id` | uuid | PK, DEFAULT `gen_random_uuid()` | |
 | `full_name` | varchar(80) | NOT NULL | SCR-02 / SCR-24 |
-| `email` | citext | NOT NULL, UNIQUE | case-insensitive identity |
-| `password_hash` | text | NOT NULL | argon2id preferred; bcrypt cost ≥ 12 acceptable |
+| `email` | varchar(254) | NOT NULL, UNIQUE | stored lower-cased by the API |
+| `password_hash` | varchar(255) | NOT NULL | bcrypt, cost from `BCRYPT_ROUNDS` (12) |
 | `city` | varchar(80) | NULL | SCR-24 |
 | `country` | varchar(60) | NOT NULL, DEFAULT `'Egypt'` | shown as `Cairo, Egypt`; not editable (OQ-30) |
-| `profile_image_url` | text | NULL | SCR-24 avatar |
-| `created_at` | timestamptz | NOT NULL, DEFAULT now() | |
-| `updated_at` | timestamptz | NOT NULL | |
+| `profile_image_url` | varchar(512) | NULL | SCR-24 avatar (Cloudinary secure URL) |
+| `profile_image_public_id` | varchar(255) | NULL | required to delete/replace the asset |
+| `created_at` | timestamptz(3) | NOT NULL, DEFAULT now() | |
+| `updated_at` | timestamptz(3) | NOT NULL | maintained by Prisma `@updatedAt` |
 
-**Indexes:** unique on `email` (case-insensitive via `citext`).
-**Never serialised:** `password_hash`.
-**Not modelled yet:** `role` (single role today — OQ-31), `email_verified_at` (OQ-10).
+**Indexes:** unique on `email` (`users_email_key`).
+**Never serialised:** `password_hash`, `profile_image_public_id` (the mapper builds an explicit projection, so neither
+can leak by accident).
+**Not modelled yet:** `role` (single role today — OQ-31; the API returns a static `roleLabel`), `email_verified_at`
+(OQ-10).
 
-`citext` requires `CREATE EXTENSION IF NOT EXISTS citext;` in the first migration. Alternative if extensions are
-restricted on the Neon plan: `varchar(254)` + a unique index on `lower(email)` plus application-level normalisation.
+**Why not `citext`:** the extension needs `CREATE EXTENSION citext`, which may be restricted on a Neon plan and adds
+an install step for every fresh database. The design already allowed the alternative — `varchar(254)` plus
+application-level normalisation — and that is what shipped: every write goes through the DTO transform, so the stored
+value is always lower-case and the plain unique index is sufficient. A side effect is that a direct SQL insert with
+mixed case would bypass the guarantee; nothing in the application writes that way.
 
 ### 4.2 `refresh_tokens`
 
+**Status: implemented.**
+
 | Column | Type | Constraints |
 | --- | --- | --- |
 | `id` | uuid | PK |
 | `user_id` | uuid | FK → `users.id`, ON DELETE CASCADE |
-| `token_hash` | text | NOT NULL, UNIQUE |
+| `token_hash` | varchar(64) | NOT NULL, UNIQUE (SHA-256 hex) |
 | `remember_me` | boolean | NOT NULL, DEFAULT false |
-| `expires_at` | timestamptz | NOT NULL |
-| `revoked_at` | timestamptz | NULL |
-| `created_at` | timestamptz | NOT NULL |
+| `expires_at` | timestamptz(3) | NOT NULL |
+| `revoked_at` | timestamptz(3) | NULL |
+| `created_at` | timestamptz(3) | NOT NULL |
 
 **Why:** supports server-side logout (F-03) and the "Remember me" distinction (F-02, OQ-03). Storing only a hash means
-a database leak cannot mint sessions. Rotation: on refresh, revoke the presented row and insert a new one.
+a database leak cannot mint sessions; the token itself is 48 random bytes, so it cannot be guessed either. Rotation:
+on refresh, revoke the presented row and insert a new one. Presenting an already-revoked token revokes every session
+of that user — the standard reuse-detection response to a stolen token.
 
-**Indexes:** `(user_id)`, unique `(token_hash)`.
-**Cleanup:** expired rows pruned by a scheduled job or on read.
+**Indexes:** `refresh_tokens_user_id_idx`, `refresh_tokens_expires_at_idx`, unique `refresh_tokens_token_hash_key`.
+**Cleanup:** expired rows are pruned by a scheduled job (not yet scheduled; harmless while volume is low).
 
 ### 4.3 `password_reset_tokens`
 
+**Status: implemented.**
+
 | Column | Type | Constraints |
 | --- | --- | --- |
 | `id` | uuid | PK |
 | `user_id` | uuid | FK → `users.id`, ON DELETE CASCADE |
-| `token_hash` | text | NOT NULL, UNIQUE |
-| `expires_at` | timestamptz | NOT NULL |
-| `used_at` | timestamptz | NULL |
-| `created_at` | timestamptz | NOT NULL |
+| `token_hash` | varchar(64) | NOT NULL, UNIQUE (SHA-256 hex) |
+| `expires_at` | timestamptz(3) | NOT NULL |
+| `used_at` | timestamptz(3) | NULL |
+| `created_at` | timestamptz(3) | NOT NULL |
 
-Single-use, 1-hour TTL (default; confirm in OQ-11). Consuming a token revokes all of the user's refresh tokens.
+Single-use, 60-minute TTL (`PASSWORD_RESET_TOKEN_TTL_MINUTES`). Issuing a new token marks the previous unused rows as
+used, so at most one link is live per account. Consuming a token revokes all of the user's refresh tokens and does so
+in the same transaction as the password change.
 
 ### 4.4 `products`
 
@@ -502,12 +520,16 @@ read path must additionally filter `status = 'ACTIVE'`.
 
 Applied in order; each is immutable once merged and deployed (`AGENTS.md` §3).
 
-| # | Migration | Contents |
+| Migration | Contents | Status |
 | --- | --- | --- |
-| `0001_init` | extensions + enums + tables | `CREATE EXTENSION IF NOT EXISTS citext;` `CREATE EXTENSION IF NOT EXISTS pg_trgm;`, all enums, `users`, `refresh_tokens`, `password_reset_tokens`, `products`, `product_colors`, `product_images`, `predictions`, `evaluations` |
-| `0002_constraints` | check constraints not expressible in Prisma schema | `condition`/`pilling` ranges, `listing_price > 0`, name length, image size, the `predictions` model-type/model-output pairing |
-| `0003_search_indexes` | GIN trigram indexes | `lower(name)`, `lower(description)` |
-| `0004_favorites` | only if OQ-04 approved | `favorites` table |
+| `20261201213448_init_identity` | `users`, `refresh_tokens`, `password_reset_tokens`, their unique indexes, lookup indexes and cascade foreign keys | **applied** |
+| `…_products` | `products` enums, `products`, `product_colors`, `product_images` and their check constraints | planned (F-07+) |
+| `…_search_indexes` | `CREATE EXTENSION pg_trgm` + GIN indexes on `lower(name)`, `lower(description)` | planned (F-14) |
+| `…_predictions_evaluations` | `predictions`, `evaluations`, the model/output pairing check and the `product_id` uniqueness | planned (F-10+) |
+| `…_favorites` | only if OQ-04 is approved | planned |
+
+The identity migration uses no extensions: `gen_random_uuid()` is built in from PostgreSQL 13 and `citext` was
+avoided entirely (see §4.1).
 
 **Rules**
 

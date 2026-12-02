@@ -1,7 +1,8 @@
 # ReValuate — API Specification
 
-REST API for the ReValuate backend. **Nothing here is implemented yet**; this is the contract for review by
-Rahma Elnady (frontend) and Rahma Hosam (ML boundary).
+REST API for the ReValuate backend. Features **F-00 to F-06** (foundation, authentication, profile) are implemented;
+every other endpoint here is still a design contract for review by Rahma Elnady (frontend) and Rahma Hosam (ML
+boundary). Section 16 records exactly what is live.
 
 ## 0. Status of this document
 
@@ -10,9 +11,12 @@ Rahma Elnady (frontend) and Rahma Hosam (ML boundary).
   the 16 dropdowns).
 - Endpoints marked **[PENDING]** are designed but blocked by an open question; they must not be implemented until
   the referenced OQ is answered.
+- Endpoints marked **[IMPLEMENTED]** exist in the codebase today, carry Swagger decorators and are covered by the
+  unit and e2e suites (§16.4).
 
 Every endpoint gets a Swagger annotation and a Postman request (`AGENTS.md` §6). Postman tests must assert both the
-success and at least one failure path.
+success and at least one failure path. The implemented ones live in
+`postman/collections/smart-thrift-store-api.json`.
 
 ---
 
@@ -97,7 +101,8 @@ Stack traces, SQL, provider payloads and internal identifiers never appear.
 | `422` | semantically incomplete (missing model attributes, no image) |
 | `429` | rate limited |
 | `500` | unhandled server error |
-| `502` | ML layer unreachable or returned an invalid label |
+| `502` | ML layer unreachable, returned an invalid label, or the image host rejected an upload |
+| `503` | a dependency is not configured or not reachable (database, SMTP, Cloudinary) |
 
 ### 1.4 Permission matrix
 
@@ -198,16 +203,22 @@ Reuse of an already-rotated token revokes the whole token family for that user (
 
 ---
 
-### 2.4 `POST /auth/logout` **[MVP]**
+### 2.4 `POST /auth/logout` **[IMPLEMENTED]**
 
-Requires access token. Body: `{ "refreshToken": "9f1c…" }` (optional — if absent, all of the user's refresh tokens
-are revoked).
+Public route. Body: `{ "refreshToken": "9f1c…" }` (**required**).
 
 **204** on success, including when the token was already revoked (idempotent).
 
+Only the presented session is revoked; other devices stay signed in. Access tokens are not blacklisted — they are
+short-lived and simply expire.
+
+Revised from the first draft, which required an access token and treated the refresh token as optional: the refresh
+token is what identifies the session, and a client whose access token has already expired must still be able to log
+out. Omitting it returns `400 VALIDATION_FAILED`.
+
 ---
 
-### 2.5 `POST /auth/forgot-password` **[PENDING — OQ-11]**
+### 2.5 `POST /auth/forgot-password` **[IMPLEMENTED]**
 
 Screens: SCR-04.
 
@@ -219,17 +230,27 @@ Screens: SCR-04.
 { "data": { "message": "If an account exists for this email, a reset link has been sent." } }
 ```
 
-No branching on existence, no timing difference. Rate limited per email and per IP.
-Delivery mechanism is undecided because no mail provider is in the stack (OQ-11).
+No branching on existence and no distinguishable timing. Rate limited per IP
+(`FORGOT_PASSWORD_THROTTLE_LIMIT` / `_TTL_MS`).
+
+The token is 32 random bytes, stored only as a SHA-256 hash, single-use, valid for
+`PASSWORD_RESET_TOKEN_TTL_MINUTES` (60 by default). Requesting again invalidates the previous unused token, so only
+one link is ever live per account. The mail links to `${PASSWORD_RESET_URL}?token=…` and is sent over SMTP
+(`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`) — the provider is configured
+through the environment, never in code.
+
+Without `SMTP_HOST` the application still starts: in development the attempt is logged with a masked recipient and
+**no** token, and in production the endpoint answers `503 MAIL_DELIVERY_NOT_CONFIGURED` before any account lookup.
 
 ---
 
-### 2.6 `POST /auth/reset-password` **[PENDING — OQ-11]**
+### 2.6 `POST /auth/reset-password` **[IMPLEMENTED]**
 
-**Request:** `{ "token": "…", "newPassword": "Thrift2026", "confirmPassword": "Thrift2026" }`
+**Request:** `{ "token": "…", "password": "Thrift2026", "confirmPassword": "Thrift2026" }`
 
-**204.** Consumes the token, revokes all refresh tokens for that user.
-**Errors:** `400 RESET_TOKEN_INVALID` (unknown/expired/used), `400 VALIDATION_FAILED` (weak password).
+**204.** Consumes the token atomically, replaces the password hash and revokes every refresh token of that user.
+**Errors:** `400 RESET_TOKEN_INVALID` (unknown/expired/used), `400 VALIDATION_FAILED` (weak password or mismatch —
+validation runs before the token is consumed, so a rejected password never burns the link).
 
 No screen exists for this endpoint — it is specified so the flow is complete once UX adds the page.
 
@@ -237,7 +258,7 @@ No screen exists for this endpoint — it is specified so the flow is complete o
 
 ## 3. Users — `users`
 
-### 3.1 `GET /users/me` **[MVP]**
+### 3.1 `GET /users/me` **[IMPLEMENTED]**
 
 Screens: SCR-23.
 
@@ -260,11 +281,13 @@ Screens: SCR-23.
 ```
 
 `roleLabel` is a static label from the design ("Sample profile · Buyer & seller"), not a permission.
-`counts` feed the two shortcut cards.
+`counts` feed the two shortcut cards. They are **not returned yet**: they need the product and evaluation tables,
+which arrive with F-07+; the field is added with them (see `feature-breakdown.md` F-05). The profile payload never
+contains `passwordHash` or `profileImagePublicId`.
 
 ---
 
-### 3.2 `PATCH /users/me` **[MVP]**
+### 3.2 `PATCH /users/me` **[IMPLEMENTED]**
 
 Screens: SCR-24, SCR-25.
 
@@ -285,15 +308,28 @@ Screens: SCR-24, SCR-25.
 
 `country` is **not** editable (OQ-30). Password is **not** editable here (no screen).
 
+The DTO whitelist rejects unknown fields instead of ignoring them, so `role`, `status`, `id`, `passwordHash` or
+`country` in the body produce `400 VALIDATION_FAILED` — mass assignment is impossible by construction.
+
 ---
 
-### 3.3 `POST /users/me/avatar` **[SUPPORT]**
+### 3.3 `POST /users/me/avatar` **[IMPLEMENTED]**
 
-`multipart/form-data` with `file`. Same MIME and size rules as product images (JPG/PNG/WebP, ≤5 MB for an avatar —
-confirm in OQ-33).
+`multipart/form-data` with `file`. The type is decided by the file's leading bytes, never by the extension or the
+declared content type: JPEG, PNG or WebP up to `UPLOAD_AVATAR_MAX_BYTES` (5 MB by default).
 
-**201** `{ "data": { "profileImageUrl": "https://…" } }`
-**Errors:** `415 UNSUPPORTED_MEDIA_TYPE`, `413 FILE_TOO_LARGE`.
+**201** → the updated profile (same payload as `GET /users/me`) with `profileImageUrl` set.
+**Errors:** `400 VALIDATION_FAILED` (no file), `401 UNAUTHENTICATED`, `413 FILE_TOO_LARGE`,
+`415 UNSUPPORTED_MEDIA_TYPE`, `502 UPLOAD_FAILED` (the image host rejected the file),
+`503 IMAGE_STORAGE_NOT_CONFIGURED` (Cloudinary credentials missing).
+
+The asset is uploaded to `${CLOUDINARY_FOLDER}/profiles`; only the secure URL reaches the client. The previous asset
+is deleted after the new one is persisted, so a failed upload never leaves the account without an image.
+
+#### `DELETE /users/me/avatar` **[IMPLEMENTED]**
+
+**204**, also when no image was set. The asset is removed from Cloudinary best-effort and the database reference is
+always cleared.
 
 ---
 
@@ -1042,43 +1078,53 @@ Names only — values never committed (`AGENTS.md` §7). `.env.example` lists al
 
 | Variable | Purpose |
 | --- | --- |
-| `NODE_ENV` | `development` / `test` / `production` |
-| `PORT` | HTTP port |
-| `DATABASE_URL` | Neon pooled connection string |
-| `DIRECT_URL` | Neon direct connection string (migrations only) |
-| `JWT_ACCESS_SECRET`, `JWT_ACCESS_TTL` | access token signing + lifetime |
-| `JWT_REFRESH_SECRET`, `REFRESH_TTL`, `REMEMBER_ME_TTL` | refresh token signing + lifetimes |
-| `PASSWORD_RESET_TTL`, `PASSWORD_RESET_URL` | reset token lifetime and frontend base URL |
-| `BCRYPT_ROUNDS` | hashing cost (or argon2 parameters) |
-| `CORS_ORIGIN` | allowed frontend origin(s) |
-| `UPLOAD_MAX_BYTES`, `UPLOAD_ALLOWED_MIME`, `UPLOAD_DIR` / storage credentials | image handling (OQ-33) |
-| `ML_PROVIDER` | `mock` or `http` |
-| `ML_BASE_URL`, `ML_API_KEY`, `ML_TIMEOUT_MS` | ML adapter configuration |
+| `NODE_ENV`, `PORT`, `API_PREFIX` | runtime mode, HTTP port, global prefix (default `api/v1`) |
+| `DATABASE_URL` | pooled PostgreSQL/Neon connection string used by Prisma 7 through `@prisma/adapter-pg` |
+| `SHADOW_DATABASE_URL` | optional shadow database for `prisma migrate dev` |
+| `JWT_ACCESS_SECRET`, `JWT_ACCESS_EXPIRES_IN` | access-token signing and lifetime (15 minutes by default) |
+| `REFRESH_TOKEN_TTL_DAYS`, `REFRESH_REMEMBER_ME_TTL_DAYS` | refresh lifetimes: 7 days, or 30 when `rememberMe` is set |
+| `PASSWORD_RESET_TOKEN_TTL_MINUTES`, `PASSWORD_RESET_URL` | reset lifetime and the frontend page that consumes the token |
+| `BCRYPT_ROUNDS` | hashing cost (12) |
+| `CORS_ORIGIN` | comma separated allowed origins |
+| `THROTTLE_TTL_MS`, `THROTTLE_LIMIT` | default rate-limit window and allowance |
+| `LOGIN_THROTTLE_*`, `REGISTER_THROTTLE_*`, `FORGOT_PASSWORD_THROTTLE_*` | per-route overrides; `*` is `_LIMIT` or `_TTL_MS` |
+| `UPLOAD_AVATAR_MAX_BYTES` | avatar size ceiling (5 MB) |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `CLOUDINARY_FOLDER` | image hosting; empty credentials leave the app running with uploads disabled (503) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | reset-mail delivery; left empty in development |
 | `SWAGGER_ENABLED` | expose Swagger outside development |
-| `LOGIN_MAX_ATTEMPTS`, `LOGIN_WINDOW` | throttle settings |
+| `ML_PROVIDER`, `ML_BASE_URL`, `ML_API_KEY`, `ML_TIMEOUT_MS` | reserved for F-10+, not read yet |
+
+Refresh tokens are opaque random strings stored as SHA-256 hashes, so there is no `JWT_REFRESH_SECRET`: nothing
+about them can be forged, and a leaked database row cannot be replayed.
 
 ---
 
 ## 14. Postman deliverable
 
-`AGENTS.md` §6 requires documented requests per endpoint. Structure:
+`AGENTS.md` §6 requires documented requests per endpoint. The implemented slice ships in
+`postman/collections/smart-thrift-store-api.json` with the environment template
+`postman/environments/development.example.json`. Requests write `accessToken`, `refreshToken` and `userId` back into
+the environment from their test scripts, so nothing has to be copied by hand.
 
 ```
-ReValuate API (collection)
-├── 00 Environment        (baseUrl, accessToken, refreshToken, productId, evaluationId)
-├── 01 Health             GET /health
-├── 02 Auth               register · login · refresh · logout · forgot · reset
-├── 03 Users              me · update me · avatar · my products
-├── 04 Catalog            options · browse (filters) · empty result · detail
-├── 05 Products           create (multipart) · update · delete · images
-├── 06 Predictions        price · usage · both · save evaluation
-├── 07 History            list · filters · detail
-└── 08 Dashboard          summary
+Smart Thrift Store API (collection)
+├── 00 - Foundation      GET /health
+├── 01 - Authentication  register · login · refresh · logout · forgot · reset
+└── 02 - Profile         me · update me · avatar (upload/remove)
 ```
 
-Collection-level pre-request scripts store `accessToken` from login. Each folder has:
-success case, validation-failure case, and authorisation-failure case (second user's token where relevant).
-Response examples in this document are the canonical fixtures for those tests.
+Later features append folders in the same shape:
+
+```
+├── 03 - Catalog         options · browse (filters) · empty result · detail
+├── 04 - Products        create (multipart) · update · delete · images
+├── 05 - Predictions     price · usage · both · save evaluation
+├── 06 - History         list · filters · detail
+└── 07 - Dashboard       summary
+```
+
+Each implemented request documents its success path and at least one failure path in the request description, and
+its test script asserts the contract of this document.
 
 ---
 
@@ -1098,3 +1144,75 @@ Response examples in this document are the canonical fixtures for those tests.
 | OQ-34 | searchable fields for `q` |
 | OQ-35 | catalog visibility of own/other products |
 | OQ-36 | what `sort=recommended` actually means |
+
+---
+
+## 16. Implementation status — F-00 to F-06
+
+### 16.1 Endpoints that exist
+
+| Method | Path | Success | Notes |
+| --- | --- | --- | --- |
+| `GET` | `/health` | `200` | `503 SERVICE_UNAVAILABLE` when `SELECT 1` fails |
+| `POST` | `/auth/register` | `201` | signs the user in, returns `user` + tokens + `expiresIn` |
+| `POST` | `/auth/login` | `200` | `rememberMe` selects the refresh lifetime |
+| `POST` | `/auth/refresh` | `200` | rotates the refresh token; replay revokes the family |
+| `POST` | `/auth/logout` | `204` | public, revokes the presented session, idempotent |
+| `POST` | `/auth/forgot-password` | `202` | identical body for known and unknown addresses |
+| `POST` | `/auth/reset-password` | `204` | consumes the token, revokes all sessions |
+| `GET` | `/users/me` | `200` | own profile only |
+| `PATCH` | `/users/me` | `200` | `fullName`, `email`, `city`; unknown fields rejected |
+| `POST` | `/users/me/avatar` | `201` | multipart `file`, JPEG/PNG/WebP via magic bytes |
+| `DELETE` | `/users/me/avatar` | `204` | also a no-op when no image is set |
+
+Everything from §4 onwards (`catalog`, products, predictions, evaluations, dashboard) is **not implemented**. In
+particular `GET /users/me/products` stays specified-only until products exist.
+
+### 16.2 Error codes
+
+`VALIDATION_FAILED`, `BAD_REQUEST`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`,
+`EMAIL_ALREADY_REGISTERED`, `INVALID_CREDENTIALS`, `INVALID_REFRESH_TOKEN`, `RESET_TOKEN_INVALID`, `RATE_LIMITED`,
+`UNSUPPORTED_MEDIA_TYPE`, `FILE_TOO_LARGE`, `UPLOAD_FAILED`, `IMAGE_STORAGE_NOT_CONFIGURED`,
+`MAIL_DELIVERY_NOT_CONFIGURED`, `SERVICE_UNAVAILABLE`, `INTERNAL_ERROR`.
+
+### 16.3 Where the code lives
+
+| Module | Path | Responsibility |
+| --- | --- | --- |
+| Configuration | `src/config` | typed `APP_CONFIG` provider + fail-fast environment validation |
+| Common | `src/common` | envelope interceptor, exception filter, guards, decorators, utils |
+| Prisma | `src/prisma` | `PrismaService` on `@prisma/adapter-pg`, `$connect` on boot |
+| Health | `src/health` | liveness probe with a real database round-trip |
+| Auth | `src/auth` | register, login, refresh, logout, password reset, throttling |
+| Users | `src/users` | profile read/update, avatar upload/removal |
+| Cloudinary | `src/cloudinary` | reusable upload/delete wrapper, lazy client |
+| Mail | `src/mail` | SMTP transport or a logged development fallback |
+
+### 16.4 Verification
+
+| Suite | Command | Result |
+| --- | --- | --- |
+| Compile | `npm run build` | passes |
+| Unit | `npx jest` | 6 suites, 35 tests |
+| End-to-end | `npm run test:e2e` with `TEST_DATABASE_URL` set | 4 suites, 42 tests |
+
+The e2e suites boot the real `AppModule` (guards, pipe, filter, interceptor) against a disposable PostgreSQL
+instance that has the migration applied; they are skipped when `TEST_DATABASE_URL` is absent.
+
+### 16.5 Recorded deviations from this document
+
+1. **Logout is public** and always requires `refreshToken` (§2.4).
+2. **Email** is `varchar(254)` normalised to lower case in the DTO instead of `citext`.
+3. **`counts`** is absent from the profile payload until product/evaluation tables exist (§3.1).
+4. **`PATCH /users/me`** rejects unknown fields with `400` rather than silently ignoring them (§3.2).
+5. **Reset body** uses `password` + `confirmPassword`, not `newPassword` (§2.6).
+6. **New codes** `UPLOAD_FAILED` (502), `IMAGE_STORAGE_NOT_CONFIGURED` and `MAIL_DELIVERY_NOT_CONFIGURED` (503)
+turn silent misconfiguration into an explicit, documented failure.
+7. **`@nestjs/config` is not used**: the only release compatible with Nest 11 in this registry is ESM-only, so the
+project owns a small typed configuration provider with the same immutable-object shape.
+
+### 16.6 Still open
+
+- OQ-11: which mail provider and from-address production should use (the SMTP contract is in place).
+- OQ-33: avatar size ceiling is fixed at 5 MB by configuration; the value is not yet confirmed by UX.
+- Whether resetting a password should also notify the user by mail (currently not sent).
