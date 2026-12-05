@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "3f1c9b52-6c4e-4d21-9a77-1e5b0c8d4a10",
     "name": "Smart Thrift Store API",
-    "description": "F-00 to F-06: foundation, authentication and profile endpoints of the ReValuate backend.\n\nConventions\n- Base path: {{baseUrl}}/api/v1\n- Success envelope: { \"data\": ... } (204 responses have no body)\n- Error envelope: { \"error\": { \"code\", \"message\", \"details?\", \"requestId\" } }\n- Protected routes expect `Authorization: Bearer {{accessToken}}`; the collection sets this header by default and public routes override it with \"No auth\".\n\nRequired environment variables: baseUrl, accessToken, refreshToken, userId.\nThe requests below also use registerEmail, registerPassword, newPassword and resetToken. Tokens are written back into the environment by the test scripts - no token has to be copied by hand.",
+    "description": "F-00 to F-06: foundation, authentication and profile endpoints of the ReValuate backend.\n\nConventions\n- Base path: {{baseUrl}}/api/v1\n- Success envelope: { \"data\": ... }; confirmation messages are wrapped as { \"data\": { \"message\": ... } }, and 204 responses have no body\n- Error envelope: { \"error\": { \"code\", \"message\", \"details?\", \"requestId\" } }\n- Protected routes expect `Authorization: Bearer {{accessToken}}`; the collection sets this header by default and public routes override it with \"No auth\".\n\nRequired environment variables: baseUrl, accessToken, refreshToken, userId.\nThe requests below also use registerEmail, registerPassword, newPassword and resetToken. Tokens are written back into the environment by the test scripts - no token has to be copied by hand.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -69,13 +69,12 @@
                   "  pm.expect(body.data.user).to.have.property('id');",
                   "  pm.expect(body.data.user).to.not.have.property('passwordHash');",
                   "});",
-                  "pm.test('session tokens are returned', () => {",
-                  "  pm.expect(body.data.accessToken).to.be.a('string');",
-                  "  pm.expect(body.data.refreshToken).to.be.a('string');",
+                  "pm.test('no session is issued by register', () => {",
+                  "  pm.expect(body.data).to.not.have.property('accessToken');",
+                  "  pm.expect(body.data).to.not.have.property('refreshToken');",
                   "});",
-                  "pm.environment.set('accessToken', body.data.accessToken);",
-                  "pm.environment.set('refreshToken', body.data.refreshToken);",
                   "pm.environment.set('userId', body.data.user.id);",
+                  "// Register returns the member only: run Login next to obtain the tokens.",
                   "// Re-running the collection: change registerEmail or expect 409 EMAIL_ALREADY_REGISTERED."
                 ]
               }
@@ -95,7 +94,7 @@
               "host": ["{{baseUrl}}"],
               "path": ["api", "v1", "auth", "register"]
             },
-            "description": "Creates an account and opens a session in one step.\n\nSuccess: 201 with { user, accessToken, refreshToken, expiresIn }.\nFailure: 400 VALIDATION_FAILED (weak password, mismatch, unknown field such as `role`), 409 EMAIL_ALREADY_REGISTERED. The email is trimmed and lower-cased before storage."
+            "description": "Creates an account. The response carries the member only: no session is started here, so the next step is Login.\n\nSuccess: 201 with { user }.\nFailure: 400 VALIDATION_FAILED (weak password, mismatch, unknown field such as `role`), 409 EMAIL_ALREADY_REGISTERED. The email is trimmed and lower-cased before storage."
           },
           "response": []
         },
@@ -181,10 +180,11 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('204 No Content', () => pm.response.to.have.status(204));",
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('confirms the logout', () => { const body = pm.response.json(); pm.expect(body.data.message).to.eql('Logged out successfully.'); });",
                   "pm.environment.unset('accessToken');",
                   "pm.environment.unset('refreshToken');",
-                  "// Idempotent: repeating the call with the same token also returns 204."
+                  "// Idempotent: repeating the call with the same token also returns 200 with the same message."
                 ]
               }
             }
@@ -203,7 +203,7 @@
               "host": ["{{baseUrl}}"],
               "path": ["api", "v1", "auth", "logout"]
             },
-            "description": "Revokes the presented refresh session so the token can never be exchanged again. Access tokens are short-lived and are not blacklisted.\n\nThe refresh token identifies the session, therefore this route is public: a client with an expired access token can still log out.\n\nSuccess: 204 (also when the token was already revoked). Failure: 400 VALIDATION_FAILED."
+            "description": "Revokes the presented refresh session so the token can never be exchanged again. Access tokens are short-lived and are not blacklisted.\n\nThe refresh token identifies the session, therefore this route is public: a client with an expired access token can still log out.\n\nSuccess: 200 with `{ \"data\": { \"message\": \"Logged out successfully.\" } }` (also when the token was already revoked). Failure: 400 VALIDATION_FAILED."
           },
           "response": []
         },
@@ -404,7 +404,10 @@
               "listen": "test",
               "script": {
                 "type": "text/javascript",
-                "exec": ["pm.test('204 No Content', () => pm.response.to.have.status(204));"]
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('confirms the removal', () => { const body = pm.response.json(); pm.expect(body.data.message).to.eql('Avatar deleted successfully.'); });"
+                ]
               }
             }
           ],
@@ -416,7 +419,7 @@
               "host": ["{{baseUrl}}"],
               "path": ["api", "v1", "users", "me", "avatar"]
             },
-            "description": "Clears the profile image. The stored asset is removed from Cloudinary on a best-effort basis, so the database never keeps a URL that no longer resolves.\n\nSuccess: 204 (also when no image was set)."
+            "description": "Clears the profile image. The stored asset is removed from Cloudinary on a best-effort basis, so the database never keeps a URL that no longer resolves.\n\nSuccess: 200 with `{ \"data\": { \"message\": \"Avatar deleted successfully.\" } }` (also when no image was set)."
           },
           "response": []
         }

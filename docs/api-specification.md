@@ -63,7 +63,9 @@ Collection:
 
 `appliedFilters` is what lets SCR-07 echo the query and offer "Clear filters & browse" reliably.
 
-Delete / logout responses are `204` with no body. Messages are wrapped: `{ "data": { "message": "…" } }`.
+Destructive endpoints without anything to return answer `204` with no body (`reset-password`, and product/image deletes).
+Where a confirmation is useful, the endpoint answers `200` with the message wrapped: `{ "data": { "message": "…" } }`
+— currently `POST /auth/logout` and `DELETE /users/me/avatar`.
 
 ### 1.2 Error envelope
 
@@ -90,7 +92,7 @@ Stack traces, SQL, provider payloads and internal identifiers never appear.
 | `200` | successful read / update / prediction |
 | `201` | resource created (register, product, image, evaluation) |
 | `202` | accepted with no body of interest (forgot password) |
-| `204` | destructive success (delete, logout, reset password) |
+| `204` | destructive success with no body to return (reset password, product/image deletes) |
 | `400` | malformed request, bad enum value, bad query param |
 | `401` | missing/invalid/expired token, bad credentials |
 | `403` | authenticated but not the owner |
@@ -153,10 +155,7 @@ Screens: SCR-02.
 ```json
 {
   "data": {
-    "user": { "id": "…", "fullName": "Nour Ahmed", "email": "nour@example.com", "city": null, "country": "Egypt", "profileImageUrl": null, "createdAt": "2026-02-14T09:31:00.000Z" },
-    "accessToken": "eyJ…",
-    "refreshToken": "9f1c…",
-    "expiresIn": 900
+    "user": { "id": "…", "fullName": "Nour Ahmed", "email": "nour@example.com", "city": null, "country": "Egypt", "profileImageUrl": null, "createdAt": "2026-02-14T09:31:00.000Z" }
   }
 }
 ```
@@ -164,7 +163,9 @@ Screens: SCR-02.
 **Errors:** `400 VALIDATION_FAILED` (weak password, mismatch, bad email), `409 EMAIL_ALREADY_REGISTERED`,
 `429 RATE_LIMITED`.
 
-Notes: the response never contains `passwordHash`. Registration signs the user in (the UI proceeds to the dashboard).
+Notes: the response never contains `passwordHash`. Register creates the account only — it does **not** return tokens, so
+the client calls `POST /auth/login` next to open a session. (Internally the service still issues a refresh session, but
+that token is never disclosed and cannot be used.)
 
 ---
 
@@ -178,7 +179,7 @@ Screens: SCR-03.
 { "email": "nour@example.com", "password": "Thrift2026", "rememberMe": true }
 ```
 
-**200** — same shape as register.
+**200** — `user` + `accessToken` + `refreshToken` + `expiresIn`.
 
 **Errors:** `401 INVALID_CREDENTIALS` for both unknown email and wrong password, with identical body and comparable
 timing (always run a dummy hash comparison when the user does not exist). `429 RATE_LIMITED` after
@@ -207,7 +208,11 @@ Reuse of an already-rotated token revokes the whole token family for that user (
 
 Public route. Body: `{ "refreshToken": "9f1c…" }` (**required**).
 
-**204** on success, including when the token was already revoked (idempotent).
+**200** with the confirmation message, including when the token was already revoked (idempotent):
+
+```json
+{ "data": { "message": "Logged out successfully." } }
+```
 
 Only the presented session is revoked; other devices stay signed in. Access tokens are not blacklisted — they are
 short-lived and simply expire.
@@ -328,8 +333,13 @@ is deleted after the new one is persisted, so a failed upload never leaves the a
 
 #### `DELETE /users/me/avatar` **[IMPLEMENTED]**
 
-**204**, also when no image was set. The asset is removed from Cloudinary best-effort and the database reference is
-always cleared.
+**200** with the confirmation message, also when no image was set:
+
+```json
+{ "data": { "message": "Avatar deleted successfully." } }
+```
+
+The asset is removed from Cloudinary best-effort and the database reference is always cleared.
 
 ---
 
@@ -1103,8 +1113,8 @@ about them can be forged, and a leaked database row cannot be replayed.
 
 `AGENTS.md` §6 requires documented requests per endpoint. The implemented slice ships in
 `postman/collections/smart-thrift-store-api.json` with the environment template
-`postman/environments/development.example.json`. Requests write `accessToken`, `refreshToken` and `userId` back into
-the environment from their test scripts, so nothing has to be copied by hand.
+`postman/environments/development.example.json`. Login writes `accessToken` and `refreshToken` back into the
+environment, register writes `userId`, so nothing has to be copied by hand.
 
 ```
 Smart Thrift Store API (collection)
@@ -1154,16 +1164,16 @@ its test script asserts the contract of this document.
 | Method | Path | Success | Notes |
 | --- | --- | --- | --- |
 | `GET` | `/health` | `200` | `503 SERVICE_UNAVAILABLE` when `SELECT 1` fails |
-| `POST` | `/auth/register` | `201` | signs the user in, returns `user` + tokens + `expiresIn` |
+| `POST` | `/auth/register` | `201` | creates the account only, returns `user`; sign in for a session |
 | `POST` | `/auth/login` | `200` | `rememberMe` selects the refresh lifetime |
 | `POST` | `/auth/refresh` | `200` | rotates the refresh token; replay revokes the family |
-| `POST` | `/auth/logout` | `204` | public, revokes the presented session, idempotent |
+| `POST` | `/auth/logout` | `200` | public, revokes the presented session, idempotent, returns `{ data: { message } }` |
 | `POST` | `/auth/forgot-password` | `202` | identical body for known and unknown addresses |
 | `POST` | `/auth/reset-password` | `204` | consumes the token, revokes all sessions |
 | `GET` | `/users/me` | `200` | own profile only |
 | `PATCH` | `/users/me` | `200` | `fullName`, `email`, `city`; unknown fields rejected |
 | `POST` | `/users/me/avatar` | `201` | multipart `file`, JPEG/PNG/WebP via magic bytes |
-| `DELETE` | `/users/me/avatar` | `204` | also a no-op when no image is set |
+| `DELETE` | `/users/me/avatar` | `200` | also a no-op when no image is set, returns `{ data: { message } }` |
 
 Everything from §4 onwards (`catalog`, products, predictions, evaluations, dashboard) is **not implemented**. In
 particular `GET /users/me/products` stays specified-only until products exist.
@@ -1210,6 +1220,9 @@ instance that has the migration applied; they are skipped when `TEST_DATABASE_UR
 turn silent misconfiguration into an explicit, documented failure.
 7. **`@nestjs/config` is not used**: the only release compatible with Nest 11 in this registry is ESM-only, so the
 project owns a small typed configuration provider with the same immutable-object shape.
+8. **Register returns no session** (§2.1): the body is `{ data: { user } }`, so a client must call `/auth/login` next.
+   The service still writes an unreachable refresh-session row for the new account; it expires on its own or is revoked
+   by a password reset.
 
 ### 16.6 Still open
 

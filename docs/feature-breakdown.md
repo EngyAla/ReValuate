@@ -123,7 +123,8 @@ global validation pipe, global exception filter, response envelope, request logg
 2. Password shorter than 8, or without a letter or digit → `400` with the rule violated.
 3. Malformed email → `400`.
 4. Duplicate email (case-insensitive) → `409`, no user created.
-5. Response contains `accessToken`, `refreshToken`, `user` — and **never** `passwordHash`.
+5. Response contains `user` only — no tokens and **never** `passwordHash`; the session is opened separately by
+   `POST /auth/login` (F-02).
 6. Email is normalised (trimmed, lower-cased) before storage and comparison.
 7. Password is hashed; the plaintext is never logged.
 8. `confirmPassword` is never stored; mismatch → `400` (frontend mirrors the check).
@@ -152,10 +153,12 @@ global validation pipe, global exception filter, response envelope, request logg
 **Status: implemented.**
 
 **AC**
-1. `POST /auth/logout` revokes the presented refresh token → `204`.
+1. `POST /auth/logout` revokes the presented refresh token → `200` with
+   `{ "data": { "message": "Logged out successfully." } }`.
 2. After logout, `POST /auth/refresh` with the revoked token → `401`.
 3. Logout is public because the refresh token identifies the session: a missing token → `400`; an unknown or
-   already revoked token → `204` (idempotent). This keeps logout usable after the access token has expired.
+   already revoked token → `200` with the same message (idempotent). This keeps logout usable after the access token
+   has expired.
 
 ---
 
@@ -209,6 +212,8 @@ remains an operational choice. No reset screen exists, so the flow is API-comple
 7. Unknown fields (`role`, `status`, `id`, `passwordHash`, `country`) → `400`, never silently ignored.
 8. Avatar upload accepts JPEG/PNG/WebP detected from the bytes, rejects anything larger than
    `UPLOAD_AVATAR_MAX_BYTES` with `413`, and answers `503` when Cloudinary is not configured.
+9. `DELETE /users/me/avatar` → `200` with `{ "data": { "message": "Avatar deleted successfully." } }`, also when no
+   image was set.
 
 **Open dependency:** OQ-29 (re-verification on email change), OQ-30 (country constant).
 

@@ -38,6 +38,13 @@ const AUTH_SUCCESS_EXAMPLE = {
   },
 };
 
+/** Register returns the member only: the caller signs in to obtain a session. */
+const REGISTER_SUCCESS_EXAMPLE = {
+  data: {
+    user: AUTH_SUCCESS_EXAMPLE.data.user,
+  },
+};
+
 @ApiTags('auth')
 @Controller('auth')
 export class AuthController {
@@ -47,8 +54,8 @@ export class AuthController {
   @Throttle({ default: AUTH_THROTTLE.register })
   @Post('register')
   @HttpCode(HttpStatus.CREATED)
-  @ApiOperation({ summary: 'Create an account and start a session' })
-  @ApiCreatedResponse({ description: 'Account created', schema: { example: AUTH_SUCCESS_EXAMPLE } })
+  @ApiOperation({ summary: 'Create an account' })
+  @ApiCreatedResponse({ description: 'Account created', schema: { example: REGISTER_SUCCESS_EXAMPLE } })
   @ApiBadRequestResponse({ description: 'VALIDATION_FAILED - weak password, mismatch or invalid email' })
   @ApiConflictResponse({ description: 'EMAIL_ALREADY_REGISTERED' })
   @ApiTooManyRequestsResponse({ description: 'RATE_LIMITED' })
@@ -82,11 +89,15 @@ export class AuthController {
   @Public()
   @Throttle({ default: AUTH_THROTTLE.refresh })
   @Post('logout')
-  @HttpCode(HttpStatus.NO_CONTENT)
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Revoke the refresh session (idempotent)' })
-  @ApiNoContentResponse({ description: 'Session revoked' })
-  async logout(@Body() dto: RefreshTokenDto): Promise<void> {
+  @ApiOkResponse({
+    description: 'Session revoked',
+    schema: { example: { data: { message: 'Logged out successfully.' } } },
+  })
+  async logout(@Body() dto: RefreshTokenDto) {
     await this.authService.logout(dto.refreshToken);
+    return { message: 'Logged out successfully.' };
   }
 
   @Public()

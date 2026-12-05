@@ -99,20 +99,21 @@ phase 2 starts, so the identity slice ships without waiting for them. Do not use
 
 | Case | Expected |
 | --- | --- |
-| Register valid | 201, tokens present, `passwordHash` absent from body |
+| Register valid | 201, `user` returned, no tokens, `passwordHash` absent from body |
 | Register weak password (`abcdefgh`) | 400 with the password rule |
 | Register duplicate email (different case) | 409 |
 | Register password mismatch | 400 |
 | Login valid / invalid password / unknown email | 200 / 401 / 401 with identical bodies |
 | Login `rememberMe` true vs false | different `refreshToken` expiry |
 | Refresh with rotated-out token | 401 and token family revoked |
-| Logout then refresh | 401 |
+| Logout then refresh | 200 with `Logged out successfully.`, idempotent on repeat; refresh → 401 |
 | `GET /users/me` without token | 401 |
 | `PATCH /users/me` empty body | 400 |
 | `PATCH /users/me` email owned by another user | 409 |
 | Password hash never logged | assert the log output in the test |
 | Avatar upload with wrong magic bytes | 415 even when the file claims `image/png` |
 | Avatar upload with Cloudinary unset | 503 `IMAGE_STORAGE_NOT_CONFIGURED`, nothing persisted |
+| Avatar delete | 200 with `Avatar deleted successfully.`, also when no image was set |
 
 **Gate:** the whole matrix green; a grep over logs and responses finds no token or hash.
 

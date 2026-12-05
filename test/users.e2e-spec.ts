@@ -45,8 +45,15 @@ describeWithDatabase('Profile (e2e)', () => {
       })
       .expect(201);
 
-    accessToken = registered.body.data.accessToken;
     userId = registered.body.data.user.id;
+
+    // Register does not start a session, so the access token comes from sign-in.
+    const session = await request(server as never)
+      .post(`${API}/auth/login`)
+      .send({ email: 'nour@example.com', password: PASSWORD })
+      .expect(200);
+
+    accessToken = session.body.data.accessToken;
   });
 
   const authenticated = () => ({
@@ -228,8 +235,10 @@ describeWithDatabase('Profile (e2e)', () => {
   });
 
   describe('DELETE /users/me/avatar', () => {
-    it('is a no-op when no image is stored', async () => {
-      await authenticated().delete('/users/me/avatar').expect(204);
+    it('is a no-op when no image is stored and confirms the removal', async () => {
+      const response = await authenticated().delete('/users/me/avatar').expect(200);
+
+      expect(response.body.data.message).toBe('Avatar deleted successfully.');
     });
   });
 });

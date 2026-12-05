@@ -18,7 +18,6 @@ import {
   ApiConflictResponse,
   ApiConsumes,
   ApiCreatedResponse,
-  ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
   ApiPayloadTooLargeResponse,
@@ -100,11 +99,15 @@ export class UsersController {
   }
 
   @Delete('me/avatar')
-  @HttpCode(HttpStatus.NO_CONTENT)
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Remove the profile image' })
-  @ApiNoContentResponse({ description: 'Image removed' })
+  @ApiOkResponse({
+    description: 'Image removed',
+    schema: { example: { data: { message: 'Avatar deleted successfully.' } } },
+  })
   @ApiUnauthorizedResponse({ description: 'UNAUTHENTICATED' })
-  async removeAvatar(@CurrentUser('id') userId: string): Promise<void> {
+  async removeAvatar(@CurrentUser('id') userId: string) {
     await this.usersService.removeAvatar(userId);
+    return { message: 'Avatar deleted successfully.' };
   }
 }

@@ -45,8 +45,14 @@ describeWithDatabase('Authentication (e2e)', () => {
       .post(`${API}/auth/login`)
       .send({ email: 'nour@example.com', password: PASSWORD, ...overrides });
 
+  /** Register returns no session, so tests sign in explicitly before using tokens. */
+  const signIn = async (overrides: Record<string, unknown> = {}) => {
+    const response = await loginUser(overrides).expect(200);
+    return response.body.data as { accessToken: string; refreshToken: string };
+  };
+
   describe('POST /auth/register', () => {
-    it('creates the account, starts a session and never leaks the hash', async () => {
+    it('creates the account and never leaks the hash', async () => {
       const response = await registerUser().expect(201);
 
       expect(response.body.data.user).toMatchObject({
@@ -58,9 +64,11 @@ describeWithDatabase('Authentication (e2e)', () => {
       });
       expect(response.body.data.user.id).toMatch(/^[0-9a-f-]{36}$/);
       expect(response.body.data.user.passwordHash).toBeUndefined();
-      expect(response.body.data.accessToken).toEqual(expect.any(String));
-      expect(response.body.data.refreshToken).toEqual(expect.any(String));
-      expect(response.body.data.expiresIn).toBe(900);
+
+      // Register hands back the member only; the session is created by sign-in.
+      expect(response.body.data.accessToken).toBeUndefined();
+      expect(response.body.data.refreshToken).toBeUndefined();
+      expect(response.body.data.expiresIn).toBeUndefined();
 
       const stored = await prisma.user.findUniqueOrThrow({
         where: { email: 'nour@example.com' },
@@ -68,11 +76,11 @@ describeWithDatabase('Authentication (e2e)', () => {
       expect(stored.passwordHash).not.toBe(PASSWORD);
       expect(stored.passwordHash.startsWith('$2')).toBe(true);
 
-      // The raw refresh token is never persisted.
+      // Whatever the service persists is a hash, never a usable raw token.
       const sessions = await prisma.refreshToken.findMany({ where: { userId: stored.id } });
-      expect(sessions).toHaveLength(1);
-      expect(sessions[0].tokenHash).toHaveLength(64);
-      expect(sessions[0].tokenHash).not.toBe(response.body.data.refreshToken);
+      for (const session of sessions) {
+        expect(session.tokenHash).toHaveLength(64);
+      }
     });
 
     it('normalises the email to lower case', async () => {
@@ -173,8 +181,8 @@ describeWithDatabase('Authentication (e2e)', () => {
 
   describe('POST /auth/refresh', () => {
     it('rotates the refresh token', async () => {
-      const registered = await registerUser().expect(201);
-      const original = registered.body.data.refreshToken as string;
+      await registerUser().expect(201);
+      const { refreshToken: original } = await signIn();
 
       const refreshed = await request(server as never)
         .post(`${API}/auth/refresh`)
@@ -192,8 +200,8 @@ describeWithDatabase('Authentication (e2e)', () => {
     });
 
     it('revokes the whole family when a rotated token is replayed', async () => {
-      const registered = await registerUser().expect(201);
-      const original = registered.body.data.refreshToken as string;
+      await registerUser().expect(201);
+      const { refreshToken: original } = await signIn();
 
       const refreshed = await request(server as never)
         .post(`${API}/auth/refresh`)
@@ -225,12 +233,21 @@ describeWithDatabase('Authentication (e2e)', () => {
   });
 
   describe('POST /auth/logout', () => {
-    it('revokes the session and is idempotent', async () => {
-      const registered = await registerUser().expect(201);
-      const refreshToken = registered.body.data.refreshToken as string;
+    it('revokes the session, confirms it and is idempotent', async () => {
+      await registerUser().expect(201);
+      const { refreshToken } = await signIn();
 
-      await request(server as never).post(`${API}/auth/logout`).send({ refreshToken }).expect(204);
-      await request(server as never).post(`${API}/auth/logout`).send({ refreshToken }).expect(204);
+      const first = await request(server as never)
+        .post(`${API}/auth/logout`)
+        .send({ refreshToken })
+        .expect(200);
+      expect(first.body.data.message).toBe('Logged out successfully.');
+
+      const second = await request(server as never)
+        .post(`${API}/auth/logout`)
+        .send({ refreshToken })
+        .expect(200);
+      expect(second.body.data.message).toBe('Logged out successfully.');
 
       await request(server as never)
         .post(`${API}/auth/refresh`)
@@ -295,7 +312,7 @@ describeWithDatabase('Authentication (e2e)', () => {
     it('consumes the token, changes the password and revokes sessions', async () => {
       const registered = await registerUser().expect(201);
       const userId = registered.body.data.user.id as string;
-      const refreshToken = registered.body.data.refreshToken as string;
+      const { refreshToken } = await signIn();
       const token = 'reset-token-abcdefghijklmnopqrstuvwxyz-0123456789';
 
       await seedToken(userId, token);
