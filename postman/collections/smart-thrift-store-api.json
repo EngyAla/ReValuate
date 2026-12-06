@@ -149,7 +149,7 @@
                   "});",
                   "pm.environment.set('accessToken', body.data.accessToken);",
                   "pm.environment.set('refreshToken', body.data.refreshToken);",
-                  "// The presented refresh token is rotated: replaying it now returns 401 INVALID_REFRESH_TOKEN and revokes the whole session family."
+                  "// The refresh token is the session handle: it is returned unchanged, so repeating or re-running this request always works until logout, a password reset or expiry."
                 ]
               }
             }
@@ -168,7 +168,7 @@
               "host": ["{{baseUrl}}"],
               "path": ["api", "v1", "auth", "refresh"]
             },
-            "description": "Rotates the refresh token and returns a fresh pair.\n\nSuccess: 200 with { accessToken, refreshToken, expiresIn }.\nFailure: 401 INVALID_REFRESH_TOKEN for unknown, expired or already-used tokens. Reusing a rotated token revokes every session of that account."
+            "description": "Exchanges the session for a new access token.\n\nSuccess: 200 with { accessToken, refreshToken, expiresIn }. The refresh token is returned unchanged: it stays valid for its whole 7/30-day lifetime, so duplicate, concurrent or retried calls are safe and no session is ever revoked by a refresh.\nFailure: 401 INVALID_REFRESH_TOKEN for unknown, expired or revoked tokens (revoked by logout or a password reset)."
           },
           "response": []
         },

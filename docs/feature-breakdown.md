@@ -142,8 +142,9 @@ global validation pipe, global exception filter, response envelope, request logg
 2. Unknown email **and** wrong password both → `401 INVALID_CREDENTIALS` with the same message and comparable
    timing (a dummy bcrypt hash is verified when the account does not exist).
 3. `rememberMe: true` issues a longer refresh lifetime than `false`; both documented (OQ-03).
-4. Refresh token is persisted (hashed) and revocable; rotation on use (old token invalidated).
-5. `POST /auth/refresh` with a valid token → new pair; with an expired/revoked token → `401`.
+4. Refresh token is persisted (hashed) and revocable; it stays valid for the whole session (no rotation), so repeated
+   refreshes never invalidate the copy a client holds.
+5. `POST /auth/refresh` with a valid token → new access token + the same refresh token; with an expired/revoked token → `401`.
 6. Access token expiry is short (15 min default) and enforced by the guard.
 
 ---

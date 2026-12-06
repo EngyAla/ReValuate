@@ -105,7 +105,7 @@ phase 2 starts, so the identity slice ships without waiting for them. Do not use
 | Register password mismatch | 400 |
 | Login valid / invalid password / unknown email | 200 / 401 / 401 with identical bodies |
 | Login `rememberMe` true vs false | different `refreshToken` expiry |
-| Refresh with rotated-out token | 401 and token family revoked |
+| Refresh repeated (same token, any delay) | 200 every time, same `refreshToken`, no extra row |
 | Logout then refresh | 200 with `Logged out successfully.`, idempotent on repeat; refresh → 401 |
 | `GET /users/me` without token | 401 |
 | `PATCH /users/me` empty body | 400 |

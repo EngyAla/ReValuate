@@ -79,9 +79,15 @@ export class AuthController {
   @Throttle({ default: AUTH_THROTTLE.refresh })
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Rotate the refresh session and issue a new access token' })
-  @ApiOkResponse({ description: 'Rotated session', schema: { example: AUTH_SUCCESS_EXAMPLE } })
-  @ApiUnauthorizedResponse({ description: 'INVALID_REFRESH_TOKEN (unknown, expired, revoked or reused)' })
+  @ApiOperation({
+    summary: 'Exchange the refresh session for a new access token',
+    description:
+      'The refresh token is the session handle and is returned unchanged, so repeated or concurrent refreshes are safe and every copy a client holds keeps working. It stops working only after logout, a password reset, or its 7/30-day expiry.',
+  })
+  @ApiOkResponse({ description: 'New access token for the same session', schema: { example: AUTH_SUCCESS_EXAMPLE } })
+  @ApiUnauthorizedResponse({
+    description: 'INVALID_REFRESH_TOKEN (unknown, expired, or revoked by logout/password reset)',
+  })
   refresh(@Body() dto: RefreshTokenDto) {
     return this.authService.refresh(dto.refreshToken);
   }

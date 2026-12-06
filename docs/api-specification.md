@@ -28,7 +28,7 @@ success and at least one failure path. The implemented ones live in
 | Content type | `application/json; charset=utf-8`; `multipart/form-data` for uploads only |
 | Auth | `Authorization: Bearer <accessToken>` |
 | Access token TTL | 15 minutes (default, configurable) |
-| Refresh token | Opaque, hashed at rest, rotated on use; TTL differs by `rememberMe` (OQ-03) |
+| Refresh token | Opaque, hashed at rest, stable for the session lifetime; TTL differs by `rememberMe` (OQ-03) |
 | IDs | UUID v4 strings |
 | Dates | ISO-8601 UTC with `Z` (`2026-02-14T09:31:00.000Z`) |
 | Money | `"650.00"` (string, 2 decimals) + sibling `currency: "EGP"` — no floats in JSON |
@@ -163,9 +163,8 @@ Screens: SCR-02.
 **Errors:** `400 VALIDATION_FAILED` (weak password, mismatch, bad email), `409 EMAIL_ALREADY_REGISTERED`,
 `429 RATE_LIMITED`.
 
-Notes: the response never contains `passwordHash`. Register creates the account only — it does **not** return tokens, so
-the client calls `POST /auth/login` next to open a session. (Internally the service still issues a refresh session, but
-that token is never disclosed and cannot be used.)
+Notes: the response never contains `passwordHash`. Register creates the account only — it does **not** return tokens and does not open a session, so
+the client calls `POST /auth/login` next.
 
 ---
 
@@ -197,10 +196,20 @@ timing (always run a dummy hash comparison when the user does not exist). `429 R
 { "refreshToken": "9f1c…" }
 ```
 
-**200** — new `accessToken` + rotated `refreshToken` + `expiresIn`.
-**Errors:** `401 INVALID_REFRESH_TOKEN` (unknown, expired, revoked, or reused).
+**200** — new `accessToken` + the same `refreshToken` + `expiresIn`.
+**Errors:** `401 INVALID_REFRESH_TOKEN` (unknown, expired, or revoked by logout/password reset).
 
-Reuse of an already-rotated token revokes the whole token family for that user (defence against token theft).
+The refresh token is the handle of the session, not a one-time ticket. It is valid for its whole lifetime (7 days, or 30
+with `rememberMe`) and is echoed back unchanged, so refreshing writes nothing: repeating a call, retrying it, running it
+concurrently or from a second tab all succeed, and the 7/30-day policy never slides. Nothing is revoked by a refresh, so
+a retry can never sign the user - or another device - out. The token stops working only when the session ends: logout,
+a password reset, or expiry.
+
+Earlier revisions rotated the token on every refresh and answered a replay of the superseded token with
+`revokeAllSessions()` once a 60-second grace window had passed. That made the token a client had just been given
+disappear a minute after the first refresh (a lost response, a second tab or a cached copy was enough) and took every
+device down with it. Since a refresh cannot distinguish a retry from a stolen copy, the token is now stable and only
+explicit session-ending events revoke it.
 
 ---
 
@@ -214,8 +223,9 @@ Public route. Body: `{ "refreshToken": "9f1c…" }` (**required**).
 { "data": { "message": "Logged out successfully." } }
 ```
 
-Only the presented session is revoked; other devices stay signed in. Access tokens are not blacklisted — they are
-short-lived and simply expire.
+Only the presented session is revoked; other devices stay signed in, and an unknown token is a silent no-op. Because the
+refresh token never changes while the session is alive, the final copy the client holds is always the one that ends the
+session. Access tokens are not blacklisted — they are short-lived and simply expire.
 
 Revised from the first draft, which required an access token and treated the refresh token as optional: the refresh
 token is what identifies the session, and a client whose access token has already expired must still be able to log
@@ -1166,7 +1176,7 @@ its test script asserts the contract of this document.
 | `GET` | `/health` | `200` | `503 SERVICE_UNAVAILABLE` when `SELECT 1` fails |
 | `POST` | `/auth/register` | `201` | creates the account only, returns `user`; sign in for a session |
 | `POST` | `/auth/login` | `200` | `rememberMe` selects the refresh lifetime |
-| `POST` | `/auth/refresh` | `200` | rotates the refresh token; replay revokes the family |
+| `POST` | `/auth/refresh` | `200` | issues a new access token; the refresh token is unchanged |
 | `POST` | `/auth/logout` | `200` | public, revokes the presented session, idempotent, returns `{ data: { message } }` |
 | `POST` | `/auth/forgot-password` | `202` | identical body for known and unknown addresses |
 | `POST` | `/auth/reset-password` | `204` | consumes the token, revokes all sessions |
@@ -1221,8 +1231,11 @@ turn silent misconfiguration into an explicit, documented failure.
 7. **`@nestjs/config` is not used**: the only release compatible with Nest 11 in this registry is ESM-only, so the
 project owns a small typed configuration provider with the same immutable-object shape.
 8. **Register returns no session** (§2.1): the body is `{ data: { user } }`, so a client must call `/auth/login` next.
-   The service still writes an unreachable refresh-session row for the new account; it expires on its own or is revoked
-   by a password reset.
+   No refresh row is written: the previous revision persisted an unreachable session that could never be used.
+9. **The refresh token is stable** (§2.3): refreshing issues a new access token and returns the same refresh token. An
+   earlier revision rotated the token and revoked every session when a superseded token was replayed outside a 60-second
+   grace window, which logged ordinary clients out a minute after their first refresh. Only logout, a password reset or
+   expiry invalidate a session now.
 
 ### 16.6 Still open
 

@@ -6,10 +6,13 @@ import { ErrorCode } from '../common/constants/error-codes';
 import { AppException } from '../common/exceptions/app.exception';
 import { normalizeEmail } from '../common/utils/email.util';
 import { isRecordNotFoundError, isUniqueConstraintError } from '../common/utils/prisma-error.util';
-import { generateOpaqueToken, hashToken, parseDurationToSeconds } from '../common/utils/token.util';
+import {
+  generateOpaqueToken,
+  hashToken,
+  parseDurationToSeconds,
+} from '../common/utils/token.util';
 import type { AppConfig } from '../config/configuration';
 import { APP_CONFIG } from '../config/config.module';
-import type { Prisma } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthUserPayload, toAuthUser } from '../users/user.mapper';
@@ -83,7 +86,6 @@ export class AuthService {
       const user = await this.prisma.user.create({
         data: { fullName: dto.fullName, email, passwordHash },
       });
-      const tokens = await this.issueTokens({ id: user.id, email: user.email }, false);
       return { user: toAuthUser(user) };
     } catch (error) {
       // Two concurrent registrations can both pass the check above.
@@ -120,7 +122,16 @@ export class AuthService {
     return { user: toAuthUser(user), ...tokens };
   }
 
-  async refresh(refreshToken: string): Promise<AuthResult> {
+  /**
+   * Exchanges a refresh token for a new access token.
+   *
+   * The refresh token is the handle of a session, not a one-time ticket: it
+   * stays valid for its whole lifetime (7 days, or 30 with `rememberMe`) and is
+   * returned unchanged. Refreshing therefore writes nothing, is idempotent and
+   * is safe to repeat or run concurrently, so every copy of the token a client
+   * holds keeps working until logout or a password reset revokes the session.
+   */
+  async refresh(refreshToken: string): Promise<AuthResult & IssuedTokens> {
     const tokenHash = hashToken(refreshToken);
     const session = await this.prisma.refreshToken.findUnique({
       where: { tokenHash },
@@ -128,53 +139,47 @@ export class AuthService {
     });
 
     if (!session) {
+      // Nothing was ever issued with this value (or the row is gone). Only the
+      // shape is logged: the token itself never reaches the log.
+      this.logger.warn(`Refresh rejected: unknown token (length ${refreshToken.length}).`);
       throw this.invalidRefreshToken();
     }
 
     if (session.revokedAt) {
+      // Ended by logout or a password reset. Rejecting one session never touches
+      // the sessions of other devices.
       this.logger.warn(
-        `Refresh token reuse detected for user ${session.userId}; revoking all sessions.`,
+        `Refresh rejected: session ${session.id} was revoked at ${session.revokedAt.toISOString()}.`,
       );
-      await this.revokeAllSessions(session.userId);
       throw this.invalidRefreshToken();
     }
 
     if (session.expiresAt.getTime() <= Date.now()) {
-      throw this.invalidRefreshToken();
-    }
-
-    const rotated = await this.prisma.$transaction(async (tx) => {
-      const revoked = await tx.refreshToken.updateMany({
-        where: { id: session.id, revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
-      if (revoked.count === 0) {
-        return null;
-      }
-      return this.issueTokens(
-        { id: session.user.id, email: session.user.email },
-        session.rememberMe,
-        tx,
+      this.logger.warn(
+        `Refresh rejected: session ${session.id} expired at ${session.expiresAt.toISOString()}.`,
       );
-    });
-
-    if (!rotated) {
-      // Lost the race against a concurrent refresh using the same token.
-      await this.revokeAllSessions(session.userId);
       throw this.invalidRefreshToken();
     }
 
-    return { user: toAuthUser(session.user), ...rotated };
+    return {
+      user: toAuthUser(session.user),
+      accessToken: await this.signAccessToken(session.user),
+      refreshToken,
+      expiresIn: this.accessTtlSeconds,
+    };
   }
 
+  /**
+   * Ends the session identified by the token. Scoped to that one session: other
+   * devices stay signed in, and an unknown or already revoked token is a no-op,
+   * so a repeated logout still answers 200.
+   */
   async logout(refreshToken: string): Promise<void> {
-    const tokenHash = hashToken(refreshToken);
     await this.prisma.refreshToken.updateMany({
-      where: { tokenHash, revokedAt: null },
+      where: { tokenHash: hashToken(refreshToken), revokedAt: null },
       data: { revokedAt: new Date() },
     });
   }
-
 
   async requestPasswordReset(dto: ForgotPasswordDto): Promise<string> {
     // Configuration problems are identical for every caller, so surfacing them
@@ -279,17 +284,11 @@ export class AuthService {
   private async issueTokens(
     user: { id: string; email: string },
     rememberMe: boolean,
-    client: Prisma.TransactionClient = this.prisma,
   ): Promise<IssuedTokens> {
-    const accessToken = await this.jwtService.signAsync(
-      { sub: user.id, email: user.email },
-      { expiresIn: this.accessTtlSeconds },
-    );
-
     const rawRefreshToken = generateOpaqueToken();
     const ttlDays = rememberMe ? this.rememberMeTtlDays : this.refreshTtlDays;
 
-    await client.refreshToken.create({
+    await this.prisma.refreshToken.create({
       data: {
         userId: user.id,
         tokenHash: hashToken(rawRefreshToken),
@@ -299,17 +298,17 @@ export class AuthService {
     });
 
     return {
-      accessToken,
+      accessToken: await this.signAccessToken(user),
       refreshToken: rawRefreshToken,
       expiresIn: this.accessTtlSeconds,
     };
   }
 
-  private async revokeAllSessions(userId: string): Promise<void> {
-    await this.prisma.refreshToken.updateMany({
-      where: { userId, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
+  private async signAccessToken(user: { id: string; email: string }): Promise<string> {
+    return this.jwtService.signAsync(
+      { sub: user.id, email: user.email },
+      { expiresIn: this.accessTtlSeconds },
+    );
   }
 
   private buildResetLink(token: string): string {
