@@ -41,6 +41,11 @@ export interface AppConfig {
   };
   uploads: {
     avatarMaxBytes: number;
+    productImageMaxBytes: number;
+  };
+  machineLearning: {
+    baseUrl: string;
+    timeoutMs: number;
   };
   mail: {
     host: string;
@@ -92,6 +97,13 @@ export default (): AppConfig => ({
   },
   uploads: {
     avatarMaxBytes: envInt('UPLOAD_AVATAR_MAX_BYTES', 5 * 1024 * 1024),
+    productImageMaxBytes: envInt('UPLOAD_PRODUCT_IMAGE_MAX_BYTES', 10 * 1024 * 1024),
+  },
+  machineLearning: {
+    // Public inference service; the two concrete paths are fixed by the model
+    // owner (`/predict/price`, `/predict/usage`).
+    baseUrl: envString('ML_API_BASE_URL', 'https://rahma-hosam-revaluate-api.hf.space'),
+    timeoutMs: envInt('ML_TIMEOUT_MS', 20_000),
   },
   mail: {
     host: envString('SMTP_HOST'),

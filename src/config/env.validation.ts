@@ -53,6 +53,13 @@ export const validateEnvironment = (
   integer('PASSWORD_RESET_TOKEN_TTL_MINUTES', 1, 1_440);
   integer('SMTP_PORT', 1, 65_535);
   integer('UPLOAD_AVATAR_MAX_BYTES', 1_024, 52_428_800);
+  integer('UPLOAD_PRODUCT_IMAGE_MAX_BYTES', 1_024, 52_428_800);
+  integer('ML_TIMEOUT_MS', 1_000, 120_000);
+
+  const mlBaseUrl = read('ML_API_BASE_URL');
+  if (mlBaseUrl && !/^https?:\/\/[^\s]+$/i.test(mlBaseUrl)) {
+    errors.push('ML_API_BASE_URL must be an absolute http(s) URL.');
+  }
 
   if (errors.length > 0) {
     throw new Error(

@@ -18,9 +18,12 @@ Effort is expressed as **S / M / L**, not calendar dates — the team sizes its 
 Phases 0–2 are the critical path. Phase 5 is where schedule risk concentrates, because it depends on an external
 contract (OQ-18).
 
-**Delivered so far:** phase 0 and phase 1 up to F-06 are implemented and verified (build, 35 unit tests, 42 e2e
-tests). The global authentication guard exists and is fail-closed; the ownership guard proper (F-24) arrives with the
-first product endpoint. F-04 shipped with the SMTP contract in place instead of waiting for phase 6.
+**Delivered so far:** phases 0–3 and the ML boundary (F-18 … F-22, F-27) are implemented and verified: foundation,
+identity (F-01 … F-06), the product domain (F-07 … F-12), discovery (F-13 … F-17) and the predictions/evaluations layer
+against the deployed inference Space. Phase 4 (F-23, dashboard summary) and the phase-6 hardening items remain open.
+Verification at the time of writing: `tsc --noEmit` clean, 14 unit suites / 124 tests, 6 e2e suites / 106 tests of which
+103 pass (the 3 failures are pre-existing `country` assertions in the identity specs, logged in
+`api-specification.md` §16.6), and the real-inference group passes against the deployed Space.
 
 ---
 

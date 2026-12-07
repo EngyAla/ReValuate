@@ -3,6 +3,7 @@ import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 
 import { AuthModule } from './auth/auth.module';
+import { CatalogModule } from './catalog/catalog.module';
 import { CloudinaryModule } from './cloudinary/cloudinary.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
@@ -10,8 +11,10 @@ import { TransformInterceptor } from './common/interceptors/transform.intercepto
 import type { AppConfig } from './config/configuration';
 import { APP_CONFIG, AppConfigModule } from './config/config.module';
 import { HealthModule } from './health/health.module';
+import { MachineLearningModule } from './machine-learning/machine-learning.module';
 import { MailModule } from './mail/mail.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { ProductsModule } from './products/products.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -33,6 +36,9 @@ import { UsersModule } from './users/users.module';
     HealthModule,
     AuthModule,
     UsersModule,
+    CatalogModule,
+    ProductsModule,
+    MachineLearningModule,
   ],
   providers: [
     // Order matters: rate limiting runs before authentication so a flood of
