@@ -29,3 +29,11 @@ export const toOptionalNumber = ({ value }: { value: unknown }): unknown =>
 
 export const toTrimmedString = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() : value;
+
+/**
+ * PostgreSQL `LIKE` treats `%` and `_` as wildcards even inside a bound
+ * parameter. A member searching for "50%" means those three characters, so the
+ * term has to be escaped before it reaches a `contains` filter.
+ */
+export const escapeLikePattern = (value: string): string =>
+  value.replace(/[\\%_]/g, (character) => `\\${character}`);

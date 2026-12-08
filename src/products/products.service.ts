@@ -17,6 +17,7 @@ import {
   DEFAULT_PAGE_SIZE,
   ListProductsQueryDto,
   MyProductsQueryDto,
+  type ProductSort,
 } from './dto/product-query.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { CloudinaryService } from '../cloudinary/cloudinary.service';
@@ -25,6 +26,7 @@ import { AppException } from '../common/exceptions/app.exception';
 import type { UploadedFile } from '../common/types/http';
 import { detectImageMimeType } from '../common/utils/image-signature.util';
 import { isRecordNotFoundError } from '../common/utils/prisma-error.util';
+import { escapeLikePattern } from '../common/utils/query.util';
 import type { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -45,6 +47,22 @@ const detailInclude = {
   evaluation: true,
   owner: ownerSelect,
 } satisfies Prisma.ProductInclude;
+
+/**
+ * The catalog sort allowlist (F-16). `recommended` has no ranking signal yet
+ * (OQ-36), so it resolves to the same newest-first order as `newest`.
+ *
+ * `id` is the tiebreaker: two rows created in the same millisecond would
+ * otherwise come back in an arbitrary order, which can repeat or skip a row
+ * between pages.
+ *
+ * Discovery only. `listMine` keeps its historical `createdAt desc` ordering on
+ * purpose: "My products" is a separate use case and is deliberately frozen.
+ */
+const SORT_ORDER: Record<ProductSort, Prisma.ProductOrderByWithRelationInput[]> = {
+  recommended: [{ createdAt: 'desc' }, { id: 'desc' }],
+  newest: [{ createdAt: 'desc' }, { id: 'desc' }],
+};
 
 interface ImageUpload {
   url: string;
@@ -135,10 +153,7 @@ export class ProductsService {
       this.prisma.product.findMany({
         where,
         include: summaryInclude,
-        // `recommended` and `newest` currently resolve to the same order: the
-        // backend has no popularity or relevance signal to rank by yet, and
-        // inventing one would be a lie in the UI.
-        orderBy: { createdAt: 'desc' },
+        orderBy: SORT_ORDER[query.sort ?? 'recommended'],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
@@ -273,11 +288,12 @@ export class ProductsService {
     const where: Prisma.ProductWhereInput = {};
 
     if (query.q) {
+      const term = escapeLikePattern(query.q);
       where.OR = [
-        { name: { contains: query.q, mode: 'insensitive' } },
-        { brand: { contains: query.q, mode: 'insensitive' } },
-        { type: { contains: query.q, mode: 'insensitive' } },
-        { material: { contains: query.q, mode: 'insensitive' } },
+        { name: { contains: term, mode: 'insensitive' } },
+        { brand: { contains: term, mode: 'insensitive' } },
+        { type: { contains: term, mode: 'insensitive' } },
+        { material: { contains: term, mode: 'insensitive' } },
       ];
     }
     if (query.category?.length) {

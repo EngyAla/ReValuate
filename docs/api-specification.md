@@ -458,6 +458,9 @@ them. `sortOptions` is absent on purpose: the implemented `sort` values are docu
 Screens: SCR-06, SCR-07 and the landing-page teaser (SCR-01). Requires an access token (OQ-01 resolved: the catalog
 is member-only).
 
+This is **discovery**, not the caller's own shelf: the query is platform-wide and is never narrowed by `ownerId`. A
+caller sees every seller's listings, and `isOwner` tells the UI which cards it may act on. The personal feed is §5.2.
+
 **Query parameters**
 
 | Param | Type | Default | Notes |
@@ -518,11 +521,19 @@ is member-only).
 - `latestEvaluation` is the saved evaluation for that product, or `null`. `isStale: true` means the product was edited
   after it was saved (§7.5).
 - `isOwner` lets the UI suppress owner actions; `seller.displayName` is first name + surname initial (`Nour A.`).
+- Ordering is total: every sort resolves to `createdAt desc, id desc`, so a page boundary can never repeat or skip a row
+  when two listings share a timestamp.
+- `q` is matched literally: `%` and `_` are escaped before the query reaches the database, so searching `50%` looks for
+  that string and not "anything followed by anything".
 
 ### 5.2 `GET /users/me/products` **[IMPLEMENTED]**
 
-The "My products" screen. Same envelope, filters and pagination as §5.1, scoped to the caller. `q` matches `name`,
-`brand` and `type`; `sort` defaults to `newest`.
+The "My products" screen. Same envelope and pagination as §5.1, scoped to the caller. It accepts `q` (over `name`,
+`brand`, `type`), `sort` (default `newest`), `page` and `pageSize` only: the screen has no facet chips, so the catalog
+facets of §5.1 are not part of this contract and `meta.appliedFilters` echoes just `q` and `sort`.
+
+This is the opposite surface to §5.1: a management feed that only ever contains the caller's rows. The two share the
+card payload, never the ownership predicate — discovery has none, this one is `ownerId = caller`.
 
 ---
 
@@ -911,9 +922,9 @@ Anything outside these values is a contract change and answers `ML_INVALID_RESPO
 
 ## 8. Dashboard — `dashboard`
 
-### 8.1 `GET /dashboard/summary` **[MVP]**
+### 8.1 `GET /dashboard/summary` **[IMPLEMENTED]**
 
-Screens: SCR-05.
+Screens: SCR-05. Requires an access token; every figure is scoped to the caller.
 
 **200**
 
@@ -952,8 +963,11 @@ Screens: SCR-05.
 - Every count is scoped to the caller.
 - All three breakdown entries are always present, including zero counts (bars render at 0).
 - Invariant to be asserted in tests: `sum(usageBreakdown.count) === sum(priceBreakdown.count) === totals.evaluatedProducts`.
-- `recentProducts` / `recentEvaluations` are capped at 3, newest first.
-- Implemented with `groupBy` queries — no per-row loops.
+- `recentProducts` / `recentEvaluations` are capped at 3, newest first (`createdAt desc, id desc` / `evaluatedAt desc, id desc`).
+- Implemented with `groupBy` queries — no per-row loops. The six reads run in one `$transaction`, so the breakdowns and
+  the KPI cards always describe the same instant.
+- `totals.usagePredictions` / `exportPredictions` / `recyclePredictions` are read back out of `usageBreakdown`, so a KPI
+  card cannot disagree with its chart.
 
 ---
 
@@ -1126,7 +1140,8 @@ Smart Thrift Store API (collection)
 ├── 03 - Catalog         options · browse (filters) · empty result · unknown facet
 ├── 04 - Products        create (multipart) · no photo · detail · my products · update · null attribute · delete
 ├── 05 - Predictions     price · usage · both · unknown product · save evaluation
-└── 06 - History         list · filters · invalid filter · detail · unknown id (404)
+├── 06 - History         list · filters · invalid filter · detail · unknown id (404)
+└── 07 - Dashboard       summary · unauthenticated (401)
 ```
 
 Each request documents its success path and at least one failure path in its description, and its test script
@@ -1155,7 +1170,7 @@ values.
 
 ---
 
-## 16. Implementation status — F-00 to F-22
+## 16. Implementation status — F-00 to F-23
 
 ### 16.1 Endpoints that exist
 
@@ -1185,8 +1200,9 @@ values.
 | `POST` | `/products/:id/evaluations` | `201` | re-runs both models, upserts the product's evaluation |
 | `GET` | `/evaluations` | `200` | own history with filters + pagination |
 | `GET` | `/evaluations/:id` | `200` | snapshot + labels; foreign ids answer `404` |
+| `GET` | `/dashboard/summary` | `200` | KPIs, zero-filled breakdowns and the 3 + 3 recent lists (§8) |
 
-Not implemented: `GET /dashboard/summary` (§8) and the image-management endpoints (§6.5).
+Not implemented: the image-management endpoints (§6.5).
 
 ### 16.2 Error codes
 
@@ -1210,6 +1226,7 @@ Not implemented: `GET /dashboard/summary` (§8) and the image-management endpoin
 | Catalog | `src/catalog` | the 18 dataset vocabularies and `GET /catalog/options` |
 | Products | `src/products` | CRUD, ownership, images, catalog and "my products" queries |
 | Machine learning | `src/machine-learning` | external client, mappers, predictions, saved evaluations |
+| Dashboard | `src/dashboard` | one aggregate query path for the KPIs, breakdowns and recent lists |
 | Cloudinary | `src/cloudinary` | reusable upload/delete wrapper, lazy client |
 | Mail | `src/mail` | SMTP transport or a logged development fallback |
 
@@ -1218,8 +1235,8 @@ Not implemented: `GET /dashboard/summary` (§8) and the image-management endpoin
 | Suite | Command | Result |
 | --- | --- | --- |
 | Compile | `npx tsc --noEmit` | passes |
-| Unit | `npx jest` | 14 suites, 124 tests, all pass |
-| End-to-end | `npx jest --config test/jest-e2e.json` with `TEST_DATABASE_URL` set | 6 suites, 106 tests: 103 pass, 3 pre-existing failures unrelated to these features (§16.6) |
+| Unit | `npx jest` | 16 suites, 131 tests, all pass |
+| End-to-end | `npx jest --config test/jest-e2e.json` with `TEST_DATABASE_URL` set | 7 suites, 121 tests: 118 pass, 3 pre-existing failures unrelated to these features (§16.6) |
 | Real inference | `test/machine-learning.e2e-spec.ts` → `real inference service (network)` | passes against the deployed Space: price `50-100`, usage `Reuse` |
 
 The e2e suites boot the real `AppModule` (guards, pipe, filter, interceptor) against a disposable PostgreSQL

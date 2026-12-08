@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "3f1c9b52-6c4e-4d21-9a77-1e5b0c8d4a10",
     "name": "Smart Thrift Store API",
-    "description": "F-00 to F-22: foundation, authentication, profile, catalog, product management and the ML boundary of the ReValuate backend.\n\nConventions\n- Base path: {{baseUrl}}/api/v1\n- Success envelope: { \"data\": ... }; confirmation messages are wrapped as { \"data\": { \"message\": ... } }, and 204 responses have no body\n- Error envelope: { \"error\": { \"code\", \"message\", \"details?\", \"requestId\" } }\n- Protected routes expect `Authorization: Bearer {{accessToken}}`; the collection sets this header by default and public routes override it with \"No auth\".\n\nFolders\n- 00 Foundation: health\n- 01 Authentication: register, login, refresh, logout, password reset\n- 02 Profile: read/update, avatar upload and removal\n- 03 Catalog: the 18 vocabularies, browsing with filters, an empty page and an unknown facet\n- 04 Products: multipart creation, detail, my listings, partial update, delete\n- 05 Predictions: price, usage, both, saved evaluation (real inference calls)\n- 06 History: saved evaluations, filters and detail\n\nRequired environment variables: baseUrl, accessToken, refreshToken, userId. The scripts also write productId, disposableProductId and evaluationId, and read registerEmail, registerPassword, newPassword and resetToken. Tokens are written back into the environment by the test scripts - no token has to be copied by hand.\n\nFolders 05 and 06 call the deployed inference service, so they need network access; a 502/504 there is the upstream layer, not this API.",
+    "description": "F-00 to F-23: foundation, authentication, profile, catalog, product management, the ML boundary and the dashboard summary of the ReValuate backend.\n\nConventions\n- Base path: {{baseUrl}}/api/v1\n- Success envelope: { \"data\": ... }; confirmation messages are wrapped as { \"data\": { \"message\": ... } }, and 204 responses have no body\n- Error envelope: { \"error\": { \"code\", \"message\", \"details?\", \"requestId\" } }\n- Protected routes expect `Authorization: Bearer {{accessToken}}`; the collection sets this header by default and public routes override it with \"No auth\".\n\nFolders\n- 00 Foundation: health\n- 01 Authentication: register, login, refresh, logout, password reset\n- 02 Profile: read/update, avatar upload and removal\n- 03 Catalog: the 18 vocabularies, browsing with filters, an empty page and an unknown facet\n- 04 Products: multipart creation, detail, my listings, partial update, delete\n- 05 Predictions: price, usage, both, saved evaluation (real inference calls)\n- 06 History: saved evaluations, filters and detail\n- 07 Dashboard: the SCR-05 summary and its unauthenticated failure\n\nRequired environment variables: baseUrl, accessToken, refreshToken, userId. The scripts also write productId, disposableProductId and evaluationId, and read registerEmail, registerPassword, newPassword and resetToken. Tokens are written back into the environment by the test scripts - no token has to be copied by hand.\n\nFolders 05 and 06 call the deployed inference service, so they need network access; a 502/504 there is the upstream layer, not this API.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -1566,6 +1566,88 @@
               ]
             },
             "description": "Failure path: an evaluation the caller does not own answers exactly like a non-existent one."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "07 - Dashboard",
+      "description": "SCR-05 in a single call. Every figure is scoped to the caller: the KPI cards, both zero-filled breakdowns and the 3 + 3 recent lists. The sums of the two breakdowns always equal `totals.evaluatedProducts`, and the per-pathway cards are read back out of `usageBreakdown`.",
+      "item": [
+        {
+          "name": "Dashboard summary",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const summary = pm.response.json().data;",
+                  "pm.test('the five KPI cards are present', () => pm.expect(summary.totals).to.include.keys('products', 'evaluatedProducts', 'usagePredictions', 'exportPredictions', 'recyclePredictions'));",
+                  "pm.test('both breakdowns carry every vocabulary value, zero included', () => { pm.expect(summary.usageBreakdown.map(e => e.usage)).to.eql(['REUSE', 'EXPORT', 'RECYCLE']); pm.expect(summary.priceBreakdown.map(e => e.priceCategory)).to.eql(['UNDER_50', 'FROM_50_TO_100', 'FROM_100_TO_150']); });",
+                  "pm.test('labels are rendered, en dash included', () => { summary.usageBreakdown.concat(summary.priceBreakdown).forEach(e => pm.expect(e.label).to.be.a('string').that.is.not.empty); });",
+                  "pm.test('the invariant SCR-05 promises holds', () => { const usage = summary.usageBreakdown.reduce((total, e) => total + e.count, 0); const price = summary.priceBreakdown.reduce((total, e) => total + e.count, 0); pm.expect(usage).to.eql(summary.totals.evaluatedProducts); pm.expect(price).to.eql(summary.totals.evaluatedProducts); });",
+                  "pm.test('the pathway cards agree with the chart', () => { const byUsage = Object.fromEntries(summary.usageBreakdown.map(e => [e.usage, e.count])); pm.expect(summary.totals.usagePredictions).to.eql(byUsage.REUSE); pm.expect(summary.totals.exportPredictions).to.eql(byUsage.EXPORT); pm.expect(summary.totals.recyclePredictions).to.eql(byUsage.RECYCLE); });",
+                  "pm.test('both recent lists are capped at 3', () => { pm.expect(summary.recentProducts.length).to.be.at.most(3); pm.expect(summary.recentEvaluations.length).to.be.at.most(3); });",
+                  "pm.test('recent evaluations name their product', () => summary.recentEvaluations.forEach(e => { pm.expect(e.productName).to.be.a('string').that.is.not.empty; pm.expect(e.usageLabel).to.be.a('string').that.is.not.empty; }));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/dashboard/summary",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "dashboard",
+                "summary"
+              ]
+            },
+            "description": "All six reads of this payload run in one `$transaction`, so the cards and the charts describe the same instant. A brand-new account answers 200 with zeros and empty arrays - there is no 404 for 'nothing yet'.\n\nSuccess: 200.\nFailure: 401 UNAUTHENTICATED (see the next request)."
+          },
+          "response": []
+        },
+        {
+          "name": "Dashboard summary - unauthenticated",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 Unauthorized', () => pm.response.to.have.status(401));",
+                  "pm.test('UNAUTHENTICATED', () => pm.expect(pm.response.json().error.code).to.eql('UNAUTHENTICATED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/dashboard/summary",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "dashboard",
+                "summary"
+              ]
+            },
+            "description": "Failure path: the summary is per member, so it can never be served anonymously."
           },
           "response": []
         }

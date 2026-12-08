@@ -332,6 +332,106 @@ describeWithDatabase('Products (e2e)', () => {
       expect(theirs.body.meta).toMatchObject({ page: 1, pageSize: 12, total: 1, totalPages: 1 });
     });
 
+    /**
+     * Discovery is platform-wide: the screenshots show pieces from every seller,
+     * so the catalog must never be narrowed to the caller's own listings.
+     */
+    it('discovers every seller\'s products, not just the caller\'s', async () => {
+      const mine = await createOk();
+      const theirs = await createOk(
+        { name: 'Wool coat', category: 'Men', type: 'Outerwear' },
+        other.token,
+      );
+
+      const visitor = await signUp('sara@example.com', 'Sara Mostafa');
+      const page = await request(server as never)
+        .get(`${API}/products`)
+        .set('Authorization', `Bearer ${visitor.token}`)
+        .expect(200);
+
+      expect(page.body.meta.total).toBe(2);
+      expect(page.body.data.map((card: { id: string }) => card.id)).toEqual(
+        expect.arrayContaining([mine.id, theirs.id]),
+      );
+      expect(
+        page.body.data.map((card: { seller: { id: string } }) => card.seller.id).sort(),
+      ).toEqual([owner.id, other.id].sort());
+      expect(
+        page.body.data.every((card: { isOwner: boolean }) => card.isOwner === false),
+      ).toBe(true);
+    });
+
+    it('searches and filters across every seller', async () => {
+      await createOk();
+      await createOk(
+        { name: 'Wool coat', category: 'Men', type: 'Outerwear', brand: 'Lindex' },
+        other.token,
+      );
+
+      const visitor = await signUp('sara@example.com', 'Sara Mostafa');
+      const asVisitor = (path: string) =>
+        request(server as never).get(`${API}${path}`).set('Authorization', `Bearer ${visitor.token}`);
+
+      const search = await asVisitor('/products?q=wool').expect(200);
+      expect(search.body.data).toHaveLength(1);
+      expect(search.body.data[0].name).toBe('Wool coat');
+      expect(search.body.data[0].seller.id).toBe(other.id);
+
+      const filtered = await asVisitor('/products?category=Men&brand=Lindex').expect(200);
+      expect(filtered.body.data.map((card: { name: string }) => card.name)).toEqual(['Wool coat']);
+      expect(filtered.body.meta.appliedFilters).toMatchObject({
+        category: ['Men'],
+        brand: ['Lindex'],
+      });
+    });
+
+    it('opens another seller\'s product detail', async () => {
+      const theirs = await createOk(
+        { name: 'Wool coat', category: 'Men', type: 'Outerwear' },
+        other.token,
+      );
+      const visitor = await signUp('sara@example.com', 'Sara Mostafa');
+
+      const detail = await request(server as never)
+        .get(`${API}/products/${theirs.id as string}`)
+        .set('Authorization', `Bearer ${visitor.token}`)
+        .expect(200);
+
+      expect(detail.body.data.name).toBe('Wool coat');
+      expect(detail.body.data.isOwner).toBe(false);
+      expect(detail.body.data.seller).toMatchObject({
+        id: other.id,
+        fullName: 'Omar Said',
+        displayName: 'Omar S.',
+      });
+      expect(detail.body.data.images).toHaveLength(1);
+    });
+
+    it('exposes only the public seller fields', async () => {
+      const theirs = await createOk({}, other.token);
+      const visitor = await signUp('sara@example.com', 'Sara Mostafa');
+
+      const page = await request(server as never)
+        .get(`${API}/products`)
+        .set('Authorization', `Bearer ${visitor.token}`)
+        .expect(200);
+      const detail = await request(server as never)
+        .get(`${API}/products/${theirs.id as string}`)
+        .set('Authorization', `Bearer ${visitor.token}`)
+        .expect(200);
+
+      expect(Object.keys(page.body.data[0].seller).sort()).toEqual([
+        'city',
+        'displayName',
+        'fullName',
+        'id',
+        'profileImageUrl',
+      ]);
+      for (const body of [page.body, detail.body]) {
+        expect(JSON.stringify(body)).not.toMatch(/omar@example\.com|hashedPassword|passwordHash|refreshToken/i);
+      }
+    });
+
     it('filters by category, condition and free text', async () => {
       await createOk();
       await createOk({ name: 'Wool coat', category: 'Men', type: 'Outerwear', condition: 5 });
@@ -375,6 +475,60 @@ describeWithDatabase('Products (e2e)', () => {
       expect(first.body.meta).toMatchObject({ total: 3, totalPages: 2 });
       expect(second.body.data).toHaveLength(1);
     });
+
+    it('keeps pagination stable when products share a createdAt', async () => {
+      const created = [
+        await createOk({ name: 'Alpha coat' }),
+        await createOk({ name: 'Beta coat' }),
+        await createOk({ name: 'Gamma coat' }),
+      ];
+      const sameMoment = new Date('2026-12-01T10:00:00.000Z');
+      await prisma.product.updateMany({
+        where: { id: { in: created.map((row) => row.id as string) } },
+        data: { createdAt: sameMoment },
+      });
+
+      const pages = await Promise.all(
+        [1, 2, 3].map((page) => asOwner().get(`/products?page=${page}&pageSize=1`).expect(200)),
+      );
+      const ids = pages.flatMap((page) =>
+        page.body.data.map((row: { id: string }) => row.id),
+      );
+
+      expect(ids).toHaveLength(3);
+      expect(new Set(ids).size).toBe(3);
+    });
+
+    it('treats LIKE wildcards in q literally', async () => {
+      await createOk({ name: 'Velvet cape', material: 'Other' });
+      await createOk({ name: 'Denim coat', material: 'Other' });
+
+      // Without escaping, '%' matches everything and '_' matches any character.
+      await asOwner().get('/products?q=%25').expect(200).expect((response) => {
+        expect(response.body.data).toHaveLength(0);
+      });
+      await asOwner().get('/products?q=Velvet_cape').expect(200).expect((response) => {
+        expect(response.body.data).toHaveLength(0);
+      });
+
+      const literal = await asOwner().get('/products?q=Velvet%20cape').expect(200);
+      expect(literal.body.data).toHaveLength(1);
+      expect(literal.body.data[0].name).toBe('Velvet cape');
+    });
+
+    it('accepts the documented sort values', async () => {
+      await createOk({ name: 'First item' });
+      await createOk({ name: 'Second item' });
+
+      const newest = await asOwner().get('/products?sort=newest').expect(200);
+      const recommended = await asOwner().get('/products?sort=recommended').expect(200);
+
+      // OQ-36 is open: both values deliberately resolve to the same order.
+      expect(newest.body.data.map((row: { id: string }) => row.id)).toEqual(
+        recommended.body.data.map((row: { id: string }) => row.id),
+      );
+      expect(recommended.body.meta.appliedFilters.sort).toBe('recommended');
+    });
   });
 
   describe('GET /users/me/products', () => {
@@ -390,6 +544,25 @@ describeWithDatabase('Products (e2e)', () => {
       expect(mine.body.data).toHaveLength(1);
       expect(theirs.body.data).toHaveLength(0);
       expect(theirs.body.meta.total).toBe(0);
+    });
+
+    /**
+     * The distinction this feed exists for: the catalog is platform-wide, this
+     * one is the caller's own shelf. Same data, same caller, different totals.
+     */
+    it('stays separate from the platform-wide catalog', async () => {
+      await createOk();
+      await createOk(
+        { name: 'Wool coat', category: 'Men', type: 'Outerwear' },
+        other.token,
+      );
+
+      const catalog = await asOwner().get('/products').expect(200);
+      const mine = await asOwner().get('/users/me/products').expect(200);
+
+      expect(catalog.body.meta.total).toBe(2);
+      expect(mine.body.meta.total).toBe(1);
+      expect(mine.body.data.every((card: { isOwner: boolean }) => card.isOwner)).toBe(true);
     });
   });
 

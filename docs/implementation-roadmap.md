@@ -18,11 +18,11 @@ Effort is expressed as **S / M / L**, not calendar dates — the team sizes its 
 Phases 0–2 are the critical path. Phase 5 is where schedule risk concentrates, because it depends on an external
 contract (OQ-18).
 
-**Delivered so far:** phases 0–3 and the ML boundary (F-18 … F-22, F-27) are implemented and verified: foundation,
-identity (F-01 … F-06), the product domain (F-07 … F-12), discovery (F-13 … F-17) and the predictions/evaluations layer
-against the deployed inference Space. Phase 4 (F-23, dashboard summary) and the phase-6 hardening items remain open.
-Verification at the time of writing: `tsc --noEmit` clean, 14 unit suites / 124 tests, 6 e2e suites / 106 tests of which
-103 pass (the 3 failures are pre-existing `country` assertions in the identity specs, logged in
+**Delivered so far:** phases 0–5 are implemented and verified: foundation, identity (F-01 … F-06), the product domain
+(F-07 … F-12), discovery (F-13 … F-17), the dashboard summary (F-23) and the predictions/evaluations layer against the
+deployed inference Space. The phase-6 hardening items remain open.
+Verification at the time of writing: `tsc --noEmit` clean, 16 unit suites / 131 tests, 7 e2e suites / 121 tests of which
+118 pass (the 3 failures are pre-existing `country` assertions in the identity specs, logged in
 `api-specification.md` §16.6), and the real-inference group passes against the deployed Space.
 
 ---
@@ -185,6 +185,10 @@ Denim / No / 4 / No Stains / No Smell / 5 / No Holes) round-trips identically th
 ## Phase 4 — Dashboard
 
 **Goal:** SCR-05 renders from one call.
+
+**Status:** delivered as `GET /dashboard/summary` (§8.1 of the API specification): one `$transaction` of six reads,
+`groupBy` for both breakdowns, and `id` as the tiebreaker on the two recent lists. No schema change was needed — the
+existing `products` and `evaluations` tables already carry every column the aggregates read.
 
 **Order**
 

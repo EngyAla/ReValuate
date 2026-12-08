@@ -10,6 +10,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor';
 import type { AppConfig } from './config/configuration';
 import { APP_CONFIG, AppConfigModule } from './config/config.module';
+import { DashboardModule } from './dashboard/dashboard.module';
 import { HealthModule } from './health/health.module';
 import { MachineLearningModule } from './machine-learning/machine-learning.module';
 import { MailModule } from './mail/mail.module';
@@ -38,6 +39,7 @@ import { UsersModule } from './users/users.module';
     UsersModule,
     CatalogModule,
     ProductsModule,
+    DashboardModule,
     MachineLearningModule,
   ],
   providers: [

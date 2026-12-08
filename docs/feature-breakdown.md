@@ -440,14 +440,15 @@ plus `usageLabel`. The model returns exactly **one** outcome per item (SCR-20).
 ### F-23 — Dashboard summary
 
 **AC**
-1. `GET /dashboard/summary` returns, scoped to the caller:
-   `totalProducts`, `evaluatedProducts`, `usageBreakdown: [{ usage, label, count }]`,
+1. `GET /dashboard/summary` returns, scoped to the caller, one object in the §8.1 shape:
+   `totals { products, evaluatedProducts, usagePredictions, exportPredictions, recyclePredictions }`,
+   `usageBreakdown: [{ usage, label, count }]`,
    `priceBreakdown: [{ priceCategory, label, count }]`,
    `recentProducts: [3]`, `recentEvaluations: [3]`.
 2. Both breakdowns list **all** vocabulary values including zero counts (so empty bars render).
-3. `sum(usageBreakdown.count) === sum(priceBreakdown.count) === evaluatedProducts`. This invariant must be asserted
-   in tests — it is what SCR-05 visually promises.
-4. `recentProducts` ordered by `createdAt desc`; `recentEvaluations` by `evaluatedAt desc`.
+3. `sum(usageBreakdown.count) === sum(priceBreakdown.count) === totals.evaluatedProducts`. This invariant must be
+   asserted in tests — it is what SCR-05 visually promises.
+4. `recentProducts` ordered by `createdAt desc`; `recentEvaluations` by `evaluatedAt desc`; ties broken by `id desc`.
 5. A user with zero data → all zeros and empty arrays, `200`.
 6. One aggregate query path — no N+1 (use `groupBy`).
 
