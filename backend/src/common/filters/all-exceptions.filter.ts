@@ -79,6 +79,14 @@ export class AllExceptionsFilter implements ExceptionFilter {
       };
     }
 
+    if (this.isFileCountError(exception)) {
+      return {
+        status: HttpStatus.BAD_REQUEST,
+        code: ErrorCode.BAD_REQUEST,
+        message: 'Too many files or form fields were sent.',
+      };
+    }
+
     return {
       status: HttpStatus.INTERNAL_SERVER_ERROR,
       code: ErrorCode.INTERNAL_ERROR,
@@ -167,14 +175,25 @@ export class AllExceptionsFilter implements ExceptionFilter {
   }
 
   private extractField(message: string): string {
-    // Whitelist rejections read "property admin should not exist".
-    const whitelist = /^property\s+(\S+)\s+should not exist$/i.exec(message);
+    // Whitelist rejections read "property admin should not exist", optionally
+    // behind a validation path: "payload.property admin should not exist".
+    const whitelist = /(?:^|[\s.])property\s+(\S+)\s+should not exist$/i.exec(message);
     if (whitelist) {
       return whitelist[1];
     }
 
     const [firstToken] = message.split(' ');
-    return firstToken && /^[A-Za-z_][\w.[\]]*$/.test(firstToken) ? firstToken : 'body';
+    if (!firstToken) {
+      return 'body';
+    }
+
+    // Nested DTOs are reported as "payload.material must be ..."; the client
+    // knows the attribute as "material".
+    const field = firstToken.includes('.')
+      ? firstToken.slice(firstToken.lastIndexOf('.') + 1)
+      : firstToken;
+
+    return /^[A-Za-z_][\w.[\]]*$/.test(field) ? field : 'body';
   }
 
   private isUploadLimitError(exception: unknown): boolean {
@@ -182,6 +201,21 @@ export class AllExceptionsFilter implements ExceptionFilter {
       typeof exception === 'object' &&
       exception !== null &&
       (exception as { code?: unknown }).code === 'LIMIT_FILE_SIZE'
+    );
+  }
+
+  /** Multer's transport-level ceilings: too many parts, or an unexpected field. */
+  private isFileCountError(exception: unknown): boolean {
+    if (typeof exception !== 'object' || exception === null) {
+      return false;
+    }
+
+    const code = (exception as { code?: unknown }).code;
+    return (
+      code === 'LIMIT_FILE_COUNT' ||
+      code === 'LIMIT_UNEXPECTED_FILE' ||
+      code === 'LIMIT_FIELD_COUNT' ||
+      code === 'LIMIT_FIELD_VALUE'
     );
   }
 }

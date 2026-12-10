@@ -276,9 +276,9 @@ response in `predictions.raw_response` so it can be surfaced later without a sch
 
 ### OQ-03 — Token lifetimes and "Remember me" **P1**
 
-**Recommendation:** access 15 min; refresh 7 days, or 30 days when `rememberMe` is checked; rotated on every use;
-revocable server-side. Alternative interpretations ("remember me" is only a client-side cookie preference) are weaker
-because they cannot be revoked.
+**Recommendation:** access 15 min; refresh 7 days, or 30 days when `rememberMe` is checked; stable for the session
+(rotation was tried and dropped, see api-specification §2.3); revocable server-side. Alternative interpretations
+("remember me" is only a client-side cookie preference) are weaker because they cannot be revoked.
 
 **Owner:** Engy.
 

@@ -1,6 +1,6 @@
 import { Controller, Get, HttpStatus } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { SkipThrottle } from '@nestjs/throttler';
+// import { SkipThrottle } from '@nestjs/throttler';
 
 import { ErrorCode } from '../common/constants/error-codes';
 import { Public } from '../common/decorators/public.decorator';
@@ -17,7 +17,7 @@ interface HealthResponse {
 
 @ApiTags('health')
 @Controller('health')
-@SkipThrottle()
+// @SkipThrottle()
 export class HealthController {
   constructor(private readonly prisma: PrismaService) {}
 
