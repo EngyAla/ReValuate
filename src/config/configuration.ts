@@ -23,16 +23,16 @@ export interface AppConfig {
     passwordResetTtlMinutes: number;
     passwordResetUrl: string;
   };
-  throttle: {
-    ttlMs: number;
-    limit: number;
-    loginLimit: number;
-    loginTtlMs: number;
-    registerLimit: number;
-    registerTtlMs: number;
-    forgotPasswordLimit: number;
-    forgotPasswordTtlMs: number;
-  };
+  // throttle: {
+  //   ttlMs: number;
+  //   limit: number;
+  //   loginLimit: number;
+  //   loginTtlMs: number;
+  //   registerLimit: number;
+  //   registerTtlMs: number;
+  //   forgotPasswordLimit: number;
+  //   forgotPasswordTtlMs: number;
+  // };
   cloudinary: {
     cloudName: string;
     apiKey: string;
@@ -79,16 +79,16 @@ export default (): AppConfig => ({
       'http://localhost:5173/reset-password',
     ),
   },
-  throttle: {
-    ttlMs: envInt('THROTTLE_TTL_MS', 60_000),
-    limit: envInt('THROTTLE_LIMIT', 120),
-    loginLimit: envInt('LOGIN_THROTTLE_LIMIT', 10),
-    loginTtlMs: envInt('LOGIN_THROTTLE_TTL_MS', 900_000),
-    registerLimit: envInt('REGISTER_THROTTLE_LIMIT', 5),
-    registerTtlMs: envInt('REGISTER_THROTTLE_TTL_MS', 3_600_000),
-    forgotPasswordLimit: envInt('FORGOT_PASSWORD_THROTTLE_LIMIT', 3),
-    forgotPasswordTtlMs: envInt('FORGOT_PASSWORD_THROTTLE_TTL_MS', 3_600_000),
-  },
+  // throttle: {
+  //   ttlMs: envInt('THROTTLE_TTL_MS', 60_000),
+  //   limit: envInt('THROTTLE_LIMIT', 120),
+  //   loginLimit: envInt('LOGIN_THROTTLE_LIMIT', 10),
+  //   loginTtlMs: envInt('LOGIN_THROTTLE_TTL_MS', 900_000),
+  //   registerLimit: envInt('REGISTER_THROTTLE_LIMIT', 5),
+  //   registerTtlMs: envInt('REGISTER_THROTTLE_TTL_MS', 3_600_000),
+  //   forgotPasswordLimit: envInt('FORGOT_PASSWORD_THROTTLE_LIMIT', 3),
+  //   forgotPasswordTtlMs: envInt('FORGOT_PASSWORD_THROTTLE_TTL_MS', 3_600_000),
+  // },
   cloudinary: {
     cloudName: envString('CLOUDINARY_CLOUD_NAME'),
     apiKey: envString('CLOUDINARY_API_KEY'),

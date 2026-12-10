@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
-import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+// import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+// import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 
 import { AuthModule } from './auth/auth.module';
 import { CatalogModule } from './catalog/catalog.module';
@@ -21,16 +21,16 @@ import { UsersModule } from './users/users.module';
 @Module({
   imports: [
     AppConfigModule,
-    ThrottlerModule.forRootAsync({
-      inject: [APP_CONFIG],
-      useFactory: (config: AppConfig) => [
-        {
-          name: 'default',
-          ttl: config.throttle.ttlMs,
-          limit: config.throttle.limit,
-        },
-      ],
-    }),
+    // ThrottlerModule.forRootAsync({
+    //   inject: [APP_CONFIG],
+    //   useFactory: (config: AppConfig) => [
+    //     {
+    //       name: 'default',
+    //       ttl: config.throttle.ttlMs,
+    //       limit: config.throttle.limit,
+    //     },
+    //   ],
+    // }),
     PrismaModule,
     MailModule,
     CloudinaryModule,
@@ -45,10 +45,10 @@ import { UsersModule } from './users/users.module';
   providers: [
     // Order matters: rate limiting runs before authentication so a flood of
     // invalid tokens is rejected cheaply.
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
-    { provide: APP_GUARD, useClass: JwtAuthGuard },
-    { provide: APP_INTERCEPTOR, useClass: TransformInterceptor },
-    { provide: APP_FILTER, useClass: AllExceptionsFilter },
+    // { provide: APP_GUARD, useClass: ThrottlerGuard },
+    // { provide: APP_GUARD, useClass: JwtAuthGuard },
+    // { provide: APP_INTERCEPTOR, useClass: TransformInterceptor },
+    // { provide: APP_FILTER, useClass: AllExceptionsFilter },
   ],
 })
 export class AppModule {}

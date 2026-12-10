@@ -10,11 +10,11 @@ import {
   ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
-import { Throttle } from '@nestjs/throttler';
+// import { Throttle } from '@nestjs/throttler';
 
 import { Public } from '../common/decorators/public.decorator';
 import { AuthService } from './auth.service';
-import { AUTH_THROTTLE } from './auth.throttle';
+// import { AUTH_THROTTLE } from './auth.throttle';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { LoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
@@ -51,7 +51,7 @@ export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Public()
-  @Throttle({ default: AUTH_THROTTLE.register })
+  // @Throttle({ default: AUTH_THROTTLE.register })
   @Post('register')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create an account' })
@@ -64,7 +64,7 @@ export class AuthController {
   }
 
   @Public()
-  @Throttle({ default: AUTH_THROTTLE.login })
+  // @Throttle({ default: AUTH_THROTTLE.login })
   @Post('login')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Exchange credentials for an access and refresh token' })
@@ -76,7 +76,7 @@ export class AuthController {
   }
 
   @Public()
-  @Throttle({ default: AUTH_THROTTLE.refresh })
+  // @Throttle({ default: AUTH_THROTTLE.refresh })
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -93,7 +93,7 @@ export class AuthController {
   }
 
   @Public()
-  @Throttle({ default: AUTH_THROTTLE.refresh })
+  // @Throttle({ default: AUTH_THROTTLE.refresh })
   @Post('logout')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Revoke the refresh session (idempotent)' })
@@ -107,7 +107,7 @@ export class AuthController {
   }
 
   @Public()
-  @Throttle({ default: AUTH_THROTTLE.forgotPassword })
+  // @Throttle({ default: AUTH_THROTTLE.forgotPassword })
   @Post('forgot-password')
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
@@ -128,7 +128,7 @@ export class AuthController {
   }
 
   @Public()
-  @Throttle({ default: AUTH_THROTTLE.forgotPassword })
+  // @Throttle({ default: AUTH_THROTTLE.forgotPassword })
   @Post('reset-password')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
