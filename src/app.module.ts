@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-// import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 // import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 
 import { AuthModule } from './auth/auth.module';
@@ -43,12 +43,9 @@ import { UsersModule } from './users/users.module';
     MachineLearningModule,
   ],
   providers: [
-    // Order matters: rate limiting runs before authentication so a flood of
-    // invalid tokens is rejected cheaply.
-    // { provide: APP_GUARD, useClass: ThrottlerGuard },
-    // { provide: APP_GUARD, useClass: JwtAuthGuard },
-    // { provide: APP_INTERCEPTOR, useClass: TransformInterceptor },
-    // { provide: APP_FILTER, useClass: AllExceptionsFilter },
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_INTERCEPTOR, useClass: TransformInterceptor },
+    { provide: APP_FILTER, useClass: AllExceptionsFilter },
   ],
 })
 export class AppModule {}
