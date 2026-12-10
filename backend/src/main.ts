@@ -18,7 +18,7 @@ async function bootstrap(): Promise<void> {
   const port = config.port;
   const apiPrefix = config.apiPrefix;
 
-  await app.listen(port);
+  await app.listen(port, '0.0.0.0');
 
   const logger = new Logger('Bootstrap');
   logger.log(`ReValuate API listening on http://localhost:${port}/${apiPrefix}`);

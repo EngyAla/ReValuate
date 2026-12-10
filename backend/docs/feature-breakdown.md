@@ -142,8 +142,9 @@ global validation pipe, global exception filter, response envelope, request logg
 2. Unknown email **and** wrong password both → `401 INVALID_CREDENTIALS` with the same message and comparable
    timing (a dummy bcrypt hash is verified when the account does not exist).
 3. `rememberMe: true` issues a longer refresh lifetime than `false`; both documented (OQ-03).
-4. Refresh token is persisted (hashed) and revocable; rotation on use (old token invalidated).
-5. `POST /auth/refresh` with a valid token → new pair; with an expired/revoked token → `401`.
+4. Refresh token is persisted (hashed) and revocable; it stays valid for the whole session (no rotation), so repeated
+   refreshes never invalidate the copy a client holds.
+5. `POST /auth/refresh` with a valid token → new access token + the same refresh token; with an expired/revoked token → `401`.
 6. Access token expiry is short (15 min default) and enforced by the guard.
 
 ---
@@ -439,14 +440,15 @@ plus `usageLabel`. The model returns exactly **one** outcome per item (SCR-20).
 ### F-23 — Dashboard summary
 
 **AC**
-1. `GET /dashboard/summary` returns, scoped to the caller:
-   `totalProducts`, `evaluatedProducts`, `usageBreakdown: [{ usage, label, count }]`,
+1. `GET /dashboard/summary` returns, scoped to the caller, one object in the §8.1 shape:
+   `totals { products, evaluatedProducts, usagePredictions, exportPredictions, recyclePredictions }`,
+   `usageBreakdown: [{ usage, label, count }]`,
    `priceBreakdown: [{ priceCategory, label, count }]`,
    `recentProducts: [3]`, `recentEvaluations: [3]`.
 2. Both breakdowns list **all** vocabulary values including zero counts (so empty bars render).
-3. `sum(usageBreakdown.count) === sum(priceBreakdown.count) === evaluatedProducts`. This invariant must be asserted
-   in tests — it is what SCR-05 visually promises.
-4. `recentProducts` ordered by `createdAt desc`; `recentEvaluations` by `evaluatedAt desc`.
+3. `sum(usageBreakdown.count) === sum(priceBreakdown.count) === totals.evaluatedProducts`. This invariant must be
+   asserted in tests — it is what SCR-05 visually promises.
+4. `recentProducts` ordered by `createdAt desc`; `recentEvaluations` by `evaluatedAt desc`; ties broken by `id desc`.
 5. A user with zero data → all zeros and empty arrays, `200`.
 6. One aggregate query path — no N+1 (use `groupBy`).
 

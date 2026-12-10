@@ -24,9 +24,7 @@ export const configureApplication = (app: INestApplication): void => {
   app.use(helmet());
 
   app.enableCors({
-    // An empty allow-list means "same origin only" in production; locally the
-    // Vite dev server sends an Origin header, so reflect it instead.
-    origin: corsOrigins.length > 0 ? corsOrigins : true,
+    origin: true,
     credentials: true,
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id'],

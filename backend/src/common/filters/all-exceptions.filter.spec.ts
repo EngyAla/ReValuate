@@ -79,6 +79,37 @@ describe('AllExceptionsFilter', () => {
     });
   });
 
+  it('names the nested attribute instead of the validation path', () => {
+    const harness = createHarness();
+
+    filter.catch(
+      new BadRequestException({
+        message: [
+          'payload.material must be one of the values returned by GET /catalog/options',
+          'payload.property ownerId should not exist',
+        ],
+        error: 'Bad Request',
+        statusCode: 400,
+      }),
+      harness.host,
+    );
+
+    expect(harness.json).toHaveBeenCalledWith({
+      error: {
+        code: 'VALIDATION_FAILED',
+        message: 'Request validation failed.',
+        details: [
+          {
+            field: 'material',
+            message: 'payload.material must be one of the values returned by GET /catalog/options',
+          },
+          { field: 'ownerId', message: 'payload.property ownerId should not exist' },
+        ],
+        requestId: 'req-123',
+      },
+    });
+  });
+
   it('turns multer size errors into 413 FILE_TOO_LARGE', () => {
     const harness = createHarness();
     const multerError = Object.assign(new Error('File too large'), { code: 'LIMIT_FILE_SIZE' });

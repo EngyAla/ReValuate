@@ -228,9 +228,9 @@ mixed case would bypass the guarantee; nothing in the application writes that wa
 | `created_at` | timestamptz(3) | NOT NULL |
 
 **Why:** supports server-side logout (F-03) and the "Remember me" distinction (F-02, OQ-03). Storing only a hash means
-a database leak cannot mint sessions; the token itself is 48 random bytes, so it cannot be guessed either. Rotation:
-on refresh, revoke the presented row and insert a new one. Presenting an already-revoked token revokes every session
-of that user — the standard reuse-detection response to a stolen token.
+a database leak cannot mint sessions; the token itself is 48 random bytes, so it cannot be guessed either. One row is
+one session: refreshing only mints a new access token, so the row is written at login and revoked by logout, a password
+reset, or expiry. Rotation is deliberately not used — see api-specification §2.3 and §16.5 #9 for the reasons.
 
 **Indexes:** `refresh_tokens_user_id_idx`, `refresh_tokens_expires_at_idx`, unique `refresh_tokens_token_hash_key`.
 **Cleanup:** expired rows are pruned by a scheduled job (not yet scheduled; harmless while volume is low).

@@ -18,9 +18,12 @@ Effort is expressed as **S / M / L**, not calendar dates — the team sizes its 
 Phases 0–2 are the critical path. Phase 5 is where schedule risk concentrates, because it depends on an external
 contract (OQ-18).
 
-**Delivered so far:** phase 0 and phase 1 up to F-06 are implemented and verified (build, 35 unit tests, 42 e2e
-tests). The global authentication guard exists and is fail-closed; the ownership guard proper (F-24) arrives with the
-first product endpoint. F-04 shipped with the SMTP contract in place instead of waiting for phase 6.
+**Delivered so far:** phases 0–5 are implemented and verified: foundation, identity (F-01 … F-06), the product domain
+(F-07 … F-12), discovery (F-13 … F-17), the dashboard summary (F-23) and the predictions/evaluations layer against the
+deployed inference Space. The phase-6 hardening items remain open.
+Verification at the time of writing: `tsc --noEmit` clean, 16 unit suites / 131 tests, 7 e2e suites / 121 tests of which
+118 pass (the 3 failures are pre-existing `country` assertions in the identity specs, logged in
+`api-specification.md` §16.6), and the real-inference group passes against the deployed Space.
 
 ---
 
@@ -105,7 +108,7 @@ phase 2 starts, so the identity slice ships without waiting for them. Do not use
 | Register password mismatch | 400 |
 | Login valid / invalid password / unknown email | 200 / 401 / 401 with identical bodies |
 | Login `rememberMe` true vs false | different `refreshToken` expiry |
-| Refresh with rotated-out token | 401 and token family revoked |
+| Refresh repeated (same token, any delay) | 200 every time, same `refreshToken`, no extra row |
 | Logout then refresh | 200 with `Logged out successfully.`, idempotent on repeat; refresh → 401 |
 | `GET /users/me` without token | 401 |
 | `PATCH /users/me` empty body | 400 |
@@ -182,6 +185,10 @@ Denim / No / 4 / No Stains / No Smell / 5 / No Holes) round-trips identically th
 ## Phase 4 — Dashboard
 
 **Goal:** SCR-05 renders from one call.
+
+**Status:** delivered as `GET /dashboard/summary` (§8.1 of the API specification): one `$transaction` of six reads,
+`groupBy` for both breakdowns, and `id` as the tiebreaker on the two recent lists. No schema change was needed — the
+existing `products` and `evaluations` tables already carry every column the aggregates read.
 
 **Order**
 
