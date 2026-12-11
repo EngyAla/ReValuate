@@ -1,9 +1,0 @@
-fastapi
-fastapi
-uvicorn
-gradio
-scikit-learn==1.6.1
-category-encoders
-pandas
-numpy
-joblib
