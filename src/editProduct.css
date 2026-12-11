@@ -1,0 +1,186 @@
+.edit-product-page {
+  width: 100%;
+  max-width: 1350px;
+  margin: 0 auto;
+  padding: 55px 5% 65px;
+  color: #193d32;
+  background: #f7f5ef;
+}
+
+.edit-product-heading {
+  margin-bottom: 28px;
+}
+
+.edit-eyebrow {
+  color: #a36d50;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+}
+
+.edit-product-heading h1 {
+  margin: 12px 0 7px;
+  font-size: 34px;
+  font-weight: 600;
+  color: #193d32;
+}
+
+.edit-product-heading p {
+  color: #858b83;
+  font-size: 15px;
+}
+
+.edit-form-card {
+  padding: 25px 22px;
+  margin-bottom: 16px;
+  background: #fff;
+  border: 1px solid #e8e8e1;
+  border-radius: 9px;
+}
+
+.edit-form-card h3 {
+  margin: 0 0 17px;
+  font-size: 18px;
+  font-weight: 600;
+  color: #193d32;
+}
+
+.edit-fields-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 11px 18px;
+}
+
+.edit-field {
+  min-width: 0;
+  min-height: 65px;
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  border: 1px solid #e6e6e2;
+  border-radius: 6px;
+  transition: border-color .2s, box-shadow .2s;
+}
+
+.edit-field:focus-within {
+  border-color: #789889;
+  box-shadow: 0 0 0 2px rgba(25, 61, 50, .06);
+}
+
+.edit-field label {
+  color: #66736a;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.edit-field input,
+.edit-field select {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: #193d32;
+  font-family: inherit;
+  font-size: 14px;
+}
+
+.edit-field select {
+  cursor: pointer;
+}
+
+.edit-field input::placeholder {
+  color: #a0a59e;
+}
+
+.edit-field.full-width {
+  grid-column: 1 / -1;
+}
+
+.edit-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 22px;
+}
+
+.edit-actions button {
+  min-width: 145px;
+  height: 45px;
+  padding: 0 20px;
+  border-radius: 5px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: .2s;
+}
+
+.edit-cancel-btn {
+  background: white;
+  border: 1px solid #e5e5df;
+  color: #193d32;
+}
+
+.edit-cancel-btn:hover {
+  border-color: #193d32;
+}
+
+.edit-update-btn {
+  background: #193d32;
+  border: 1px solid #193d32;
+  color: white;
+}
+
+.edit-update-btn:hover {
+  background: #285544;
+}
+
+.edit-error {
+  margin-top: 15px;
+  color: #b94c43;
+  font-size: 14px;
+}
+
+.edit-api-note {
+  color: #78847c;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.edit-update-btn:disabled {
+  opacity: .65;
+  cursor: wait;
+}
+
+@media (max-width: 650px) {
+  .edit-product-page {
+    padding: 35px 5%;
+  }
+
+  .edit-product-heading h1 {
+    font-size: 29px;
+  }
+
+  .edit-fields-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .edit-field.full-width {
+    grid-column: auto;
+  }
+
+  .edit-form-card {
+    padding: 19px 14px;
+  }
+
+  .edit-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .edit-actions button {
+    width: 100%;
+  }
+}

@@ -1,0 +1,65 @@
+.status-panel {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 18px;
+  border: 1px solid #e3e5dd;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.status-panel h2 {
+  margin: 0 0 6px;
+  color: #193d32;
+  font-size: 16px;
+}
+
+.status-panel p {
+  margin: 0;
+  color: #788078;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.status-panel button {
+  min-height: 30px;
+  margin-top: 12px;
+  padding: 0 12px;
+  border: 1px solid #aeb8ae;
+  border-radius: 5px;
+  background: #fff;
+  color: #193d32;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.status-panel button:hover {
+  border-color: #193d32;
+}
+
+.status-panel-error {
+  border-color: #e4c9bd;
+  background: #fffaf8;
+}
+
+.status-panel-spinner {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  border: 2px solid #dfe7dc;
+  border-top-color: #193d32;
+  border-radius: 50%;
+  animation: status-panel-spin .8s linear infinite;
+}
+
+@keyframes status-panel-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-panel-spinner {
+    animation-duration: 2.5s;
+  }
+}

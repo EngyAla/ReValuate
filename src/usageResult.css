@@ -1,0 +1,176 @@
+
+.usage-result-page {
+  width: 100%;
+  padding: 20px 0 55px;
+  color: #193d32;
+}
+
+/* Heading */
+
+.usage-result-heading {
+  margin-bottom: 25px;
+}
+
+.usage-result-heading span {
+  color: #b77d62;
+  font-size: 12px;
+  letter-spacing: 1.2px;
+  font-weight: 600;
+}
+
+.usage-result-heading h1 {
+  color: #193d32;
+  font-size: 27px;
+  font-weight: 600;
+  margin: 7px 0 0;
+}
+
+/* Main Layout */
+
+.usage-result-layout {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  gap: 22px;
+  align-items: start;
+}
+
+/* Product Card */
+
+.usage-product-card {
+  background: #fff;
+  border: 1px solid #e8e7e1;
+  border-radius: 9px;
+  padding: 18px;
+}
+
+.usage-product-image {
+  width: 100%;
+  height: 244px;
+  object-fit: cover;
+  border-radius: 6px;
+  display: block;
+}
+
+.usage-product-card h2 {
+  color: #193d32;
+  font-size: 19px;
+  font-weight: 600;
+  margin: 13px 0 7px;
+}
+
+.usage-product-card p {
+  color: #899188;
+  font-size: 13px;
+  margin: 0;
+}
+
+/* Prediction Card */
+
+.usage-prediction-card {
+  background: #fff;
+  border: 1px solid #e8e7e1;
+  border-radius: 9px;
+  padding: 25px 28px;
+}
+
+.usage-prediction-label {
+  color: #899188;
+  font-size: 13px;
+}
+
+.recommended-usage {
+  color: #193d32;
+  font-size: 48px;
+  font-weight: 700;
+  margin: 12px 0 14px;
+  line-height: 1.2;
+}
+
+.usage-outcomes {
+  color: #899188;
+  font-size: 13px;
+  margin: 0 0 15px;
+}
+
+.usage-description {
+  color: #899188;
+  font-size: 14px;
+  line-height: 1.6;
+  margin: 0 0 16px;
+}
+
+/* Buttons */
+
+.usage-result-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.usage-result-actions button {
+  flex: 1;
+  min-height: 36px;
+  padding: 9px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.usage-back-button {
+  background: #fff;
+  color: #193d32;
+  border: 1px solid #193d32;
+}
+
+.usage-price-button {
+  background: #b9c9aa;
+  color: #193d32;
+  border: 1px solid #b9c9aa;
+}
+
+.usage-summary-button {
+  background: #193d32;
+  color: #fff;
+  border: 1px solid #193d32;
+}
+
+.usage-result-actions button:hover {
+  opacity: 0.85;
+}
+
+/* Responsive */
+
+@media (max-width: 800px) {
+  .usage-result-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .usage-product-card {
+    max-width: 350px;
+  }
+
+  .usage-product-image {
+    height: 280px;
+  }
+}
+
+@media (max-width: 500px) {
+  .usage-prediction-card {
+    padding: 20px 15px;
+  }
+
+  .recommended-usage {
+    font-size: 40px;
+  }
+
+  .usage-result-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .usage-result-actions button {
+    width: 100%;
+  }
+}

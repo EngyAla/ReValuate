@@ -1,0 +1,201 @@
+
+.price-result-page {
+  width: 100%;
+  padding: 20px 0 55px;
+  color: #193d32;
+}
+
+/* Heading */
+
+.price-result-heading {
+  margin-bottom: 25px;
+}
+
+.price-result-heading span {
+  color: #b77d62;
+  font-size: 12px;
+  letter-spacing: 1.2px;
+  font-weight: 600;
+}
+
+.price-result-heading h1 {
+  color: #193d32;
+  font-size: 27px;
+  font-weight: 600;
+  margin: 7px 0 0;
+}
+
+/* Main Layout */
+
+.price-result-layout {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  gap: 22px;
+  align-items: start;
+}
+
+/* Product Card */
+
+.result-product-card {
+  background: #fff;
+  border: 1px solid #e8e7e1;
+  border-radius: 9px;
+  padding: 18px;
+}
+
+.result-product-image {
+  width: 100%;
+  height: 244px;
+  object-fit: cover;
+  border-radius: 6px;
+  display: block;
+}
+
+.result-product-card h2 {
+  color: #193d32;
+  font-size: 19px;
+  font-weight: 600;
+  margin: 13px 0 7px;
+}
+
+.result-product-card p {
+  color: #899188;
+  font-size: 13px;
+  margin: 0;
+}
+
+/* Prediction Card */
+
+.prediction-result-card {
+  background: #fff;
+  border: 1px solid #e8e7e1;
+  border-radius: 9px;
+  padding: 25px 28px;
+}
+
+.prediction-label {
+  color: #899188;
+  font-size: 13px;
+}
+
+.estimated-price {
+  color: #193d32;
+  font-size: 48px;
+  font-weight: 700;
+  margin: 12px 0 14px;
+  line-height: 1.2;
+}
+
+/* Category Bar */
+
+.price-category-bar {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+  margin-bottom: 15px;
+}
+
+.price-category {
+  background: #e9dfca;
+  color: #68766e;
+  border-radius: 6px;
+  padding: 9px 7px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.price-category.active {
+  background: #193d32;
+  color: #fff;
+  font-weight: 600;
+}
+
+/* Description */
+
+.prediction-description {
+  color: #899188;
+  font-size: 14px;
+  line-height: 1.6;
+  margin: 0 0 16px;
+}
+
+/* Buttons */
+
+.prediction-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.prediction-actions button {
+  flex: 1;
+  min-height: 36px;
+  padding: 9px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.result-back-button {
+  background: #fff;
+  color: #193d32;
+  border: 1px solid #193d32;
+}
+
+.evaluate-usage-button {
+  background: #b9c9aa;
+  color: #193d32;
+  border: 1px solid #b9c9aa;
+}
+
+.combined-summary-button {
+  background: #193d32;
+  color: #fff;
+  border: 1px solid #193d32;
+}
+
+.prediction-actions button:hover {
+  opacity: 0.85;
+}
+
+/* Responsive */
+
+@media (max-width: 800px) {
+  .price-result-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .result-product-card {
+    max-width: 350px;
+  }
+
+  .result-product-image {
+    height: 280px;
+  }
+}
+
+@media (max-width: 500px) {
+  .prediction-result-card {
+    padding: 20px 15px;
+  }
+
+  .estimated-price {
+    font-size: 40px;
+  }
+
+  .price-category {
+    font-size: 11px;
+    padding: 9px 4px;
+  }
+
+  .prediction-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .prediction-actions button {
+    width: 100%;
+  }
+}

@@ -1,0 +1,25 @@
+.app-notice {
+  position: fixed;
+  z-index: 1100;
+  top: 76px;
+  right: 22px;
+  max-width: min(390px, calc(100vw - 32px));
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid #d5e0d1;
+  border-radius: 7px;
+  background: #e5eddc;
+  color: #193d32;
+  box-shadow: 0 8px 24px #193d3218;
+  font-size: 13px;
+}
+
+.app-notice button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 19px;
+}
