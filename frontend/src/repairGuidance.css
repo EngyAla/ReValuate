@@ -1,0 +1,199 @@
+.repair-guidance-page {
+  color: #193d32;
+}
+
+.repair-breadcrumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 20px;
+  color: #68766e;
+  font-size: 11px;
+}
+
+.repair-breadcrumbs a,
+.repair-breadcrumbs button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+}
+
+.repair-breadcrumbs a:hover,
+.repair-breadcrumbs button:hover {
+  color: #193d32;
+  text-decoration: underline;
+}
+
+.repair-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 1fr);
+  gap: 35px;
+  align-items: center;
+  margin-bottom: 18px;
+}
+
+.repair-hero-copy h1 {
+  margin: 0 0 14px;
+  color: #193d32;
+  font-size: clamp(27px, 3.5vw, 38px);
+  letter-spacing: -.8px;
+}
+
+.repair-hero-copy p {
+  max-width: 470px;
+  margin: 0 0 19px;
+  color: #58665d;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.repair-hero > img {
+  width: 100%;
+  height: 236px;
+  object-fit: cover;
+}
+
+.repair-primary-action,
+.repair-provider-card button,
+.repair-guidance-dialog button {
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 17px;
+  border: 1px solid #193d32;
+  border-radius: 5px;
+  background: #193d32;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.repair-primary-action:hover,
+.repair-provider-card button:hover,
+.repair-guidance-dialog button:hover {
+  background: #285846;
+}
+
+.repair-starting-points h2,
+.repair-provider-section > h2 {
+  margin: 0 0 12px;
+  color: #193d32;
+  font-size: 19px;
+}
+
+.repair-steps-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.repair-step-card {
+  min-height: 84px;
+  padding: 15px;
+  background: #fff;
+}
+
+.repair-step-card span {
+  color: #193d32;
+  font-size: 10px;
+}
+
+.repair-step-card p {
+  margin: 10px 0 0;
+  color: #37433b;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.repair-provider-section {
+  margin-top: 20px;
+}
+
+.repair-provider-card {
+  padding: 18px;
+  background: #eadfc9;
+}
+
+.repair-provider-card h3 {
+  margin: 0 0 7px;
+  color: #193d32;
+  font-size: 15px;
+}
+
+.repair-provider-card > span {
+  color: #58665d;
+  font-size: 9px;
+  letter-spacing: .3px;
+}
+
+.repair-provider-card p {
+  margin: 11px 0;
+  color: #37433b;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.repair-provider-card button,
+.repair-guidance-dialog button {
+  min-height: 30px;
+  border-color: #9ca99e;
+  background: #fff;
+  color: #193d32;
+}
+
+.repair-provider-card button:hover,
+.repair-guidance-dialog button:hover {
+  background: #f7f5ef;
+}
+
+.repair-guidance-backdrop {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: #10251dcc;
+}
+
+.repair-guidance-dialog {
+  width: min(100%, 430px);
+  padding: 23px;
+  border: 1px solid #e3e5dd;
+  border-radius: 9px;
+  background: #fff;
+}
+
+.repair-guidance-dialog h2 {
+  margin: 0 0 10px;
+  color: #193d32;
+  font-size: 19px;
+}
+
+.repair-guidance-dialog p {
+  margin: 0 0 18px;
+  color: #68766e;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+@media (max-width: 650px) {
+  .repair-hero {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+
+  .repair-hero > img {
+    height: 205px;
+  }
+
+  .repair-steps-grid {
+    grid-template-columns: 1fr;
+  }
+}

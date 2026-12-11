@@ -1,0 +1,147 @@
+.circular-choices-page {
+  color: #193d32;
+}
+
+.circular-choices-heading {
+  margin-bottom: 18px;
+}
+
+.circular-choices-heading > span {
+  color: #788078;
+  font-size: 11px;
+  letter-spacing: 1px;
+}
+
+.circular-choices-heading h1 {
+  margin: 10px 0 11px;
+  color: #193d32;
+  font-size: clamp(28px, 3.2vw, 38px);
+  letter-spacing: -.8px;
+}
+
+.circular-choices-heading p {
+  max-width: 900px;
+  margin: 0;
+  color: #68766e;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.circular-choices-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.circular-choice-card {
+  overflow: hidden;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.circular-choice-card > img {
+  width: 100%;
+  height: 170px;
+  object-fit: cover;
+}
+
+.circular-choice-content {
+  padding: 11px 13px 13px;
+}
+
+.circular-choice-content h2 {
+  margin: 0 0 7px;
+  color: #193d32;
+  font-size: 17px;
+}
+
+.circular-choice-tagline {
+  margin: 0 0 8px;
+  color: #26352d;
+  font-size: 12px;
+}
+
+.circular-choice-description {
+  min-height: 25px;
+  margin: 0 0 9px;
+  color: #68766e;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.circular-choice-content button,
+.circular-choice-modal button {
+  min-height: 29px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 4px;
+  background: #193d32;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.circular-choice-content button:hover,
+.circular-choice-modal button:hover {
+  background: #285846;
+}
+
+.circular-choice-note {
+  margin-top: 13px;
+  padding: 17px;
+  background: #eadfc9;
+}
+
+.circular-choice-note h2 {
+  margin: 0 0 8px;
+  color: #193d32;
+  font-size: 16px;
+}
+
+.circular-choice-note p {
+  margin: 0;
+  color: #58665d;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.circular-choice-modal-backdrop {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: #10251dcc;
+}
+
+.circular-choice-modal {
+  width: min(100%, 420px);
+  padding: 23px;
+  border: 1px solid #e3e5dd;
+  border-radius: 9px;
+  background: #fff;
+}
+
+.circular-choice-modal h2 {
+  margin: 0 0 10px;
+  color: #193d32;
+  font-size: 20px;
+}
+
+.circular-choice-modal p {
+  margin: 0 0 18px;
+  color: #68766e;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+@media (max-width: 600px) {
+  .circular-choices-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .circular-choice-card > img {
+    height: 190px;
+  }
+}
