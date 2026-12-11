@@ -1,15 +1,28 @@
-
 # ReValuate – UI Design
 
 ## Overview
-This folder contains the user interface (UI) design documentation for the ReValuate project.
+This directory contains the UI design documentation for the ReValuate project.
 
-## Design Files
-- **ReValuate_UI_Design.pdf:** PDF export containing the project UI designs and screens.
+It provides a visual reference for the designed user interfaces and helps the development team understand the intended layouts and design structure.
+
+## Design Preview
+
+The complete UI design is available in the PDF file included in this directory.
+
+📄 **[ReValuate UI Design](ReValuateUI.pdf)**
 
 ## Contribution
-UI Design
+**Role:** UI Designer
+
+**Responsibilities:**
+- Designing user interface screens using Figma.
+- Organizing and documenting UI design deliverables.
+- Providing visual references for the development team.
+
+## Tools
+- Figma
 
 ## Project
-ReValuate
+**Project Name:** ReValuate
+
 
