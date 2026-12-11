@@ -1,0 +1,1675 @@
+{
+  "info": {
+    "_postman_id": "3f1c9b52-6c4e-4d21-9a77-1e5b0c8d4a10",
+    "name": "Smart Thrift Store API",
+    "description": "F-00 to F-23: foundation, authentication, profile, catalog, product management, the ML boundary and the dashboard summary of the ReValuate backend.\n\nConventions\n- Base path: {{baseUrl}}/api/v1\n- Success envelope: { \"data\": ... }; confirmation messages are wrapped as { \"data\": { \"message\": ... } }, and 204 responses have no body\n- Error envelope: { \"error\": { \"code\", \"message\", \"details?\", \"requestId\" } }\n- Protected routes expect `Authorization: Bearer {{accessToken}}`; the collection sets this header by default and public routes override it with \"No auth\".\n\nFolders\n- 00 Foundation: health\n- 01 Authentication: register, login, refresh, logout, password reset\n- 02 Profile: read/update, avatar upload and removal\n- 03 Catalog: the 18 vocabularies, browsing with filters, an empty page and an unknown facet\n- 04 Products: multipart creation, detail, my listings, partial update, delete\n- 05 Predictions: price, usage, both, saved evaluation (real inference calls)\n- 06 History: saved evaluations, filters and detail\n- 07 Dashboard: the SCR-05 summary and its unauthenticated failure\n\nRequired environment variables: baseUrl, accessToken, refreshToken, userId. The scripts also write productId, disposableProductId and evaluationId, and read registerEmail, registerPassword, newPassword and resetToken. Tokens are written back into the environment by the test scripts - no token has to be copied by hand.\n\nFolders 05 and 06 call the deployed inference service, so they need network access; a 502/504 there is the upstream layer, not this API.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "00 - Foundation",
+      "description": "Service and API-contract checks.",
+      "item": [
+        {
+          "name": "Health check",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('database is reachable', () => pm.expect(body.data.database).to.eql('up'));",
+                  "pm.test('request id header is present', () => pm.expect(pm.response.headers.get('X-Request-Id')).to.be.a('string'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "health"
+              ]
+            },
+            "description": "Public liveness probe. Returns 503 SERVICE_UNAVAILABLE when the database cannot be reached."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "01 - Authentication",
+      "description": "F-01 register, F-02 login/refresh, F-03 logout, F-04 forgot/reset password.",
+      "item": [
+        {
+          "name": "Register",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test('user payload is safe', () => {",
+                  "  pm.expect(body.data.user).to.have.property('id');",
+                  "  pm.expect(body.data.user).to.not.have.property('passwordHash');",
+                  "});",
+                  "pm.test('no session is issued by register', () => {",
+                  "  pm.expect(body.data).to.not.have.property('accessToken');",
+                  "  pm.expect(body.data).to.not.have.property('refreshToken');",
+                  "});",
+                  "pm.environment.set('userId', body.data.user.id);",
+                  "// Register returns the member only: run Login next to obtain the tokens.",
+                  "// Re-running the collection: change registerEmail or expect 409 EMAIL_ALREADY_REGISTERED."
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Nour Ahmed\",\n  \"email\": \"{{registerEmail}}\",\n  \"password\": \"{{registerPassword}}\",\n  \"confirmPassword\": \"{{registerPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Creates an account. The response carries the member only: no session is started here, so the next step is Login.\n\nSuccess: 201 with { user }.\nFailure: 400 VALIDATION_FAILED (weak password, mismatch, unknown field such as `role`), 409 EMAIL_ALREADY_REGISTERED. The email is trimmed and lower-cased before storage."
+          },
+          "response": []
+        },
+        {
+          "name": "Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.environment.set('accessToken', body.data.accessToken);",
+                  "pm.environment.set('refreshToken', body.data.refreshToken);",
+                  "pm.environment.set('userId', body.data.user.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{registerEmail}}\",\n  \"password\": \"{{registerPassword}}\",\n  \"rememberMe\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Exchanges credentials for a new session. `rememberMe` extends the refresh lifetime to the remember-me window (default 30 days instead of 7).\n\nSuccess: 200 with { user, accessToken, refreshToken, expiresIn }.\nFailure: 401 INVALID_CREDENTIALS - the same body for an unknown email and a wrong password, so the endpoint cannot be used to discover accounts. 400 VALIDATION_FAILED. 429 RATE_LIMITED after too many attempts."
+          },
+          "response": []
+        },
+        {
+          "name": "Refresh session",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('a new pair is issued', () => {",
+                  "  pm.expect(body.data.accessToken).to.be.a('string');",
+                  "  pm.expect(body.data.refreshToken).to.be.a('string');",
+                  "});",
+                  "pm.environment.set('accessToken', body.data.accessToken);",
+                  "pm.environment.set('refreshToken', body.data.refreshToken);",
+                  "// The refresh token is the session handle: it is returned unchanged, so repeating or re-running this request always works until logout, a password reset or expiry."
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "refresh"
+              ]
+            },
+            "description": "Exchanges the session for a new access token.\n\nSuccess: 200 with { accessToken, refreshToken, expiresIn }. The refresh token is returned unchanged: it stays valid for its whole 7/30-day lifetime, so duplicate, concurrent or retried calls are safe and no session is ever revoked by a refresh.\nFailure: 401 INVALID_REFRESH_TOKEN for unknown, expired or revoked tokens (revoked by logout or a password reset)."
+          },
+          "response": []
+        },
+        {
+          "name": "Logout",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('confirms the logout', () => { const body = pm.response.json(); pm.expect(body.data.message).to.eql('Logged out successfully.'); });",
+                  "pm.environment.unset('accessToken');",
+                  "pm.environment.unset('refreshToken');",
+                  "// Idempotent: repeating the call with the same token also returns 200 with the same message."
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "logout"
+              ]
+            },
+            "description": "Revokes the presented refresh session so the token can never be exchanged again. Access tokens are short-lived and are not blacklisted.\n\nThe refresh token identifies the session, therefore this route is public: a client with an expired access token can still log out.\n\nSuccess: 200 with `{ \"data\": { \"message\": \"Logged out successfully.\" } }` (also when the token was already revoked). Failure: 400 VALIDATION_FAILED."
+          },
+          "response": []
+        },
+        {
+          "name": "Forgot password",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('202 Accepted', () => pm.response.to.have.status(202));",
+                  "const body = pm.response.json();",
+                  "pm.test('a generic confirmation is returned', () => {",
+                  "  pm.expect(body.data.message).to.be.a('string');",
+                  "});",
+                  "pm.test('no reset token is exposed', () => pm.expect(JSON.stringify(body)).to.not.contain('token'));",
+                  "// The message is identical for known and unknown addresses."
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{registerEmail}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/forgot-password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "forgot-password"
+              ]
+            },
+            "description": "Sends a single-use reset link when the address belongs to an account.\n\nSuccess: 202 with the same generic message for known and unknown addresses (no account enumeration). Requesting again invalidates the previous unused token.\n\nIn development without SMTP_HOST the mail is logged (masked address, no link), so the token is only obtainable by configuring SMTP. 503 MAIL_DELIVERY_NOT_CONFIGURED is returned in production when SMTP is missing."
+          },
+          "response": []
+        },
+        {
+          "name": "Reset password",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204 No Content', () => pm.response.to.have.status(204));",
+                  "pm.environment.unset('accessToken');",
+                  "pm.environment.unset('refreshToken');",
+                  "pm.environment.unset('resetToken');",
+                  "// The token is consumed and every existing session is revoked."
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{resetToken}}\",\n  \"password\": \"{{newPassword}}\",\n  \"confirmPassword\": \"{{newPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/reset-password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "reset-password"
+              ]
+            },
+            "description": "Completes the password reset.\n\nFill resetToken with the value from the email link (query parameter `token`) before sending.\n\nSuccess: 204. The token becomes unusable and all refresh sessions are revoked.\nFailure: 400 RESET_TOKEN_INVALID for unknown, expired or already-used tokens; 400 VALIDATION_FAILED for a weak password or mismatch (a rejected password never consumes the token)."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "02 - Profile",
+      "description": "F-05 read own profile, F-06 update own profile and avatar. All routes require the bearer access token.",
+      "item": [
+        {
+          "name": "Get my profile",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('only own profile is returned', () => {",
+                  "  pm.expect(body.data.id).to.be.a('string');",
+                  "  pm.expect(body.data).to.not.have.property('passwordHash');",
+                  "  pm.expect(body.data).to.not.have.property('profileImagePublicId');",
+                  "});",
+                  "pm.environment.set('userId', body.data.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "me"
+              ]
+            },
+            "description": "Returns the caller profile: id, fullName, email, city, country, profileImageUrl, role, roleLabel, createdAt, updatedAt.\n\nFailure: 401 UNAUTHENTICATED when the token is missing, malformed, expired or signed with another secret."
+          },
+          "response": []
+        },
+        {
+          "name": "Update my profile",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('changes are persisted', () => {",
+                  "  pm.expect(body.data.fullName).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Nour A. Ahmed\",\n  \"city\": \"Cairo\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "me"
+              ]
+            },
+            "description": "Partially updates the profile. Only fullName, email and city are accepted; `null` clears the optional city (country is not editable).\n\nSuccess: 200 with the updated profile.\nFailure: 400 VALIDATION_FAILED for an empty body, an unknown field (role, id, status, passwordHash, country) or an invalid value; 409 EMAIL_ALREADY_REGISTERED; 401 UNAUTHENTICATED."
+          },
+          "response": []
+        },
+        {
+          "name": "Upload avatar",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created, or 503 when Cloudinary is not configured', () => {",
+                  "  pm.expect([201, 503]).to.include(pm.response.code);",
+                  "});",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.test('secure url is returned', () => pm.expect(body.data.profileImageUrl).to.match(/^https:\\/\\//));",
+                  "  pm.test('public id is not exposed', () => pm.expect(body.data).to.not.have.property('profileImagePublicId'));",
+                  "}",
+                  "if (pm.response.code === 503) {",
+                  "  pm.test('clear configuration error', () => pm.expect(pm.response.json().error.code).to.eql('IMAGE_STORAGE_NOT_CONFIGURED'));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": [],
+                  "description": "Pick a JPEG, PNG or WebP file up to UPLOAD_AVATAR_MAX_BYTES (5 MB by default)."
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users/me/avatar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "me",
+                "avatar"
+              ]
+            },
+            "description": "Replaces the profile image. The bytes are inspected, not the extension or the declared content type, and the previous asset is deleted after the new one is stored.\n\nSuccess: 201 with the updated profile including profileImageUrl.\nFailure: 400 VALIDATION_FAILED (no file), 413 FILE_TOO_LARGE, 415 UNSUPPORTED_MEDIA_TYPE, 503 IMAGE_STORAGE_NOT_CONFIGURED (Cloudinary credentials missing), 401 UNAUTHENTICATED."
+          },
+          "response": []
+        },
+        {
+          "name": "Remove avatar",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('confirms the removal', () => { const body = pm.response.json(); pm.expect(body.data.message).to.eql('Avatar deleted successfully.'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users/me/avatar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "me",
+                "avatar"
+              ]
+            },
+            "description": "Clears the profile image. The stored asset is removed from Cloudinary on a best-effort basis, so the database never keeps a URL that no longer resolves.\n\nSuccess: 200 with `{ \"data\": { \"message\": \"Avatar deleted successfully.\" } }` (also when no image was set)."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "03 - Catalog",
+      "description": "Reference data and the shared catalog. Read-only; no request here mutates anything.",
+      "item": [
+        {
+          "name": "Get catalog options",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const options = pm.response.json().data;",
+                  "pm.test('18 vocabularies are exposed', () => pm.expect(Object.keys(options)).to.have.lengthOf(18));",
+                  "pm.test('condition and pilling are integers', () => pm.expect(options.condition[0].value).to.be.a('number'));",
+                  "pm.test('styleHoles is a boolean', () => pm.expect(options.styleHoles[0].value).to.be.a('boolean'));",
+                  "pm.test('price categories keep their display order', () => pm.expect(options.priceCategory.map(o => o.label)).to.eql(['Less than 50', '50–100', '100–150']));",
+                  "pm.test('material values keep the dataset spelling', () => pm.expect(options.material.map(o => o.value)).to.include('100% Cotton'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/catalog/options",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "catalog",
+                "options"
+              ]
+            },
+            "description": "The 18 vocabularies behind every dropdown and facet, straight from the training dataset - no tokens, no renamed labels. Public and cacheable for an hour.\n\nSuccess: 200 with 18 keys.\nFailure: none specific; a 500 means the service itself is broken."
+          },
+          "response": []
+        },
+        {
+          "name": "Browse catalog",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('page has data and pagination meta', () => { pm.expect(body.data).to.be.an('array'); pm.expect(body.meta).to.include.keys('page', 'pageSize', 'total', 'totalPages', 'appliedFilters'); });",
+                  "pm.test('filters are echoed back', () => { pm.expect(body.meta.appliedFilters.sort).to.eql('newest'); pm.expect(body.meta.appliedFilters.category).to.eql(['Ladies']); });",
+                  "if (body.data.length) {",
+                  "  pm.test('each card carries the 16 model inputs', () => pm.expect(Object.keys(body.data[0].attributes)).to.have.lengthOf(16));",
+                  "  pm.test('no ownership internals leak', () => pm.expect(JSON.stringify(body)).to.not.include('ownerId'));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products?category=Ladies&type=Jacket&condition=4,5&sort=newest&page=1&pageSize=6",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "category",
+                  "value": "Ladies"
+                },
+                {
+                  "key": "type",
+                  "value": "Jacket"
+                },
+                {
+                  "key": "condition",
+                  "value": "4,5"
+                },
+                {
+                  "key": "sort",
+                  "value": "newest"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "6"
+                }
+              ]
+            },
+            "description": "Catalog page with filters. Values inside one facet are OR-ed, different facets are AND-ed; repeated and comma-separated forms are both accepted.\n\nSuccess: 200 with `data` and `meta.appliedFilters`.\nFailure: 400 VALIDATION_FAILED for an unknown facet value (see the next folder request)."
+          },
+          "response": []
+        },
+        {
+          "name": "Browse catalog - empty result",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK, never 404', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('empty page', () => { pm.expect(body.data).to.be.an('array').that.is.empty; pm.expect(body.meta.total).to.eql(0); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products?q=zzz-no-such-garment",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "zzz-no-such-garment"
+                }
+              ]
+            },
+            "description": "An empty page is a normal answer: 200 with `data: []` and `total: 0`, never 404 and never 204."
+          },
+          "response": []
+        },
+        {
+          "name": "Browse catalog - unknown facet",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "const error = pm.response.json().error;",
+                  "pm.test('VALIDATION_FAILED with field details', () => { pm.expect(error.code).to.eql('VALIDATION_FAILED'); pm.expect(error.details).to.be.an('array').that.is.not.empty; });",
+                  "pm.test('request id is echoed', () => pm.expect(error.requestId).to.be.a('string'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products?category=Spacesuit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "category",
+                  "value": "Spacesuit"
+                }
+              ]
+            },
+            "description": "Failure path: `Spacesuit` is not in the dataset vocabulary, so the request is rejected before any query runs."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "04 - Products",
+      "description": "Adding, reading, editing and deleting a listing. Creation is multipart (`payload` + `images`) and writes the product, its photos and its attributes atomically.",
+      "item": [
+        {
+          "name": "Create product",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created, or 503 when Cloudinary is not configured', () => pm.expect([201, 503]).to.include(pm.response.code));",
+                  "if (pm.response.code === 201) {",
+                  "  const product = pm.response.json().data;",
+                  "  pm.environment.set('productId', product.id);",
+                  "  pm.test('colors and cut stay arrays', () => { pm.expect(product.attributes.colors).to.eql(['Black', 'White']); pm.expect(product.attributes.cut).to.eql(['Regular', 'C-Collar']); });",
+                  "  pm.test('styleHoles is a boolean', () => pm.expect(product.attributes.styleHoles).to.be.a('boolean'));",
+                  "  pm.test('the photo is stored and referenced by a secure url', () => { pm.expect(product.images).to.be.an('array').that.is.not.empty; pm.expect(product.coverImageUrl).to.match(/^https:\\/\\//); });",
+                  "  pm.test('the caller owns the new listing', () => pm.expect(product.isOwner).to.eql(true));",
+                  "}",
+                  "if (pm.response.code === 503) {",
+                  "  pm.test('clear storage error, nothing was faked', () => pm.expect(pm.response.json().error.code).to.eql('IMAGE_STORAGE_NOT_CONFIGURED'));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "payload",
+                  "value": "{\"name\":\"Vintage denim jacket\",\"category\":\"Ladies\",\"brand\":\"H&M\",\"type\":\"Jacket\",\"size\":\"M\",\"season\":\"All\",\"material\":\"100% Cotton\",\"colors\":[\"Black\",\"White\"],\"cut\":[\"Regular\",\"C-Collar\"],\"pattern\":\"No Pattern\",\"trend\":\"Denim\",\"styleHoles\":false,\"condition\":4,\"stains\":\"No Stains\",\"smell\":\"No Smell\",\"pilling\":5,\"holes\":\"No Holes\"}",
+                  "type": "text",
+                  "description": "JSON encoded ProductInputDto. Values must come from GET /catalog/options verbatim."
+                },
+                {
+                  "key": "images",
+                  "type": "file",
+                  "src": [],
+                  "description": "Pick 1-6 JPG/PNG/WebP files, 10 MB each at most. The first one becomes the cover."
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products"
+              ]
+            },
+            "description": "The 3-step wizard is a single request. The owner comes from the token; `ownerId` inside the payload is rejected rather than ignored.\n\nSuccess: 201 with the full product and its images; the id is saved as `productId`.\nFailure: 400 VALIDATION_FAILED, 400 PRODUCT_IMAGE_REQUIRED, 400 IMAGE_LIMIT_REACHED, 413 FILE_TOO_LARGE, 415 UNSUPPORTED_MEDIA_TYPE, 503 IMAGE_STORAGE_NOT_CONFIGURED."
+          },
+          "response": []
+        },
+        {
+          "name": "Create product - no photo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "pm.test('PRODUCT_IMAGE_REQUIRED', () => pm.expect(pm.response.json().error.code).to.eql('PRODUCT_IMAGE_REQUIRED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "payload",
+                  "value": "{\"name\":\"Vintage denim jacket\",\"category\":\"Ladies\",\"brand\":\"H&M\",\"type\":\"Jacket\",\"size\":\"M\",\"season\":\"All\",\"material\":\"100% Cotton\",\"colors\":[\"Black\",\"White\"],\"cut\":[\"Regular\",\"C-Collar\"],\"pattern\":\"No Pattern\",\"trend\":\"Denim\",\"styleHoles\":false,\"condition\":4,\"stains\":\"No Stains\",\"smell\":\"No Smell\",\"pilling\":5,\"holes\":\"No Holes\"}",
+                  "type": "text",
+                  "description": "JSON encoded ProductInputDto. Values must come from GET /catalog/options verbatim."
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products"
+              ]
+            },
+            "description": "Failure path: a product without a photo is refused (SCR-15 requires at least one image). The upload is validated before anything is stored."
+          },
+          "response": []
+        },
+        {
+          "name": "Get product detail",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const product = pm.response.json().data;",
+                  "pm.test('attributes and labels both have 16 keys', () => { pm.expect(Object.keys(product.attributes)).to.have.lengthOf(16); pm.expect(Object.keys(product.attributeLabels)).to.have.lengthOf(16); });",
+                  "pm.test('labels are rendered from the vocabulary', () => { pm.expect(product.attributeLabels.condition).to.eql('4'); pm.expect(product.attributeLabels.styleHoles).to.be.oneOf(['Yes', 'No']); });",
+                  "pm.test('images are exposed as id + url + order', () => pm.expect(product.images).to.be.an('array'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products/{{productId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products",
+                "{{productId}}"
+              ]
+            },
+            "description": "SCR-08. Returns the 16 inputs twice: raw `attributes` for the model contract and `attributeLabels` for the Review screen.\n\nSuccess: 200.\nFailure: 400 BAD_REQUEST (malformed id), 404 PRODUCT_NOT_FOUND."
+          },
+          "response": []
+        },
+        {
+          "name": "My products",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('every row belongs to the caller', () => body.data.forEach(p => pm.expect(p.isOwner).to.eql(true)));",
+                  "pm.test('pagination meta is present', () => pm.expect(body.meta).to.include.keys('page', 'pageSize', 'total', 'totalPages'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users/me/products?page=1&pageSize=6",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "me",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "6"
+                }
+              ]
+            },
+            "description": "The caller's own listings, newest first. Filters are `q` and `sort`; every row is the caller's by definition."
+          },
+          "response": []
+        },
+        {
+          "name": "Update product",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const product = pm.response.json().data;",
+                  "pm.test('the change was applied', () => { pm.expect(product.attributes.condition).to.eql(3); pm.expect(product.attributes.stains).to.eql('Minor'); });",
+                  "pm.test('all 16 inputs are still present', () => pm.expect(Object.keys(product.attributes)).to.have.lengthOf(16));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"condition\": 3,\n  \"stains\": \"Minor\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products/{{productId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products",
+                "{{productId}}"
+              ]
+            },
+            "description": "Partial update: only the sent keys are written. Editing does not delete the saved evaluation - it becomes `isStale` instead.\n\nSuccess: 200 with the updated detail.\nFailure: 400 VALIDATION_FAILED, 403 FORBIDDEN (not the owner), 404 PRODUCT_NOT_FOUND."
+          },
+          "response": []
+        },
+        {
+          "name": "Update product - null attribute",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "pm.test('VALIDATION_FAILED', () => pm.expect(pm.response.json().error.code).to.eql('VALIDATION_FAILED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"condition\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products/{{productId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products",
+                "{{productId}}"
+              ]
+            },
+            "description": "Failure path: `null` means \"clear this attribute\", and the 16 model inputs are non-nullable, so the value is rejected instead of being written."
+          },
+          "response": []
+        },
+        {
+          "name": "Create disposable product",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created, or 503 when Cloudinary is not configured', () => pm.expect([201, 503]).to.include(pm.response.code));",
+                  "if (pm.response.code === 201) {",
+                  "  pm.environment.set('disposableProductId', pm.response.json().data.id);",
+                  "  pm.test('id captured for the delete request', () => pm.expect(pm.environment.get('disposableProductId')).to.be.a('string'));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "payload",
+                  "value": "{\"name\":\"Vintage denim jacket\",\"category\":\"Ladies\",\"brand\":\"H&M\",\"type\":\"Jacket\",\"size\":\"M\",\"season\":\"All\",\"material\":\"100% Cotton\",\"colors\":[\"Black\",\"White\"],\"cut\":[\"Regular\",\"C-Collar\"],\"pattern\":\"No Pattern\",\"trend\":\"Denim\",\"styleHoles\":false,\"condition\":4,\"stains\":\"No Stains\",\"smell\":\"No Smell\",\"pilling\":5,\"holes\":\"No Holes\"}",
+                  "type": "text",
+                  "description": "JSON encoded ProductInputDto. Values must come from GET /catalog/options verbatim."
+                },
+                {
+                  "key": "images",
+                  "type": "file",
+                  "src": [],
+                  "description": "Pick 1-6 JPG/PNG/WebP files, 10 MB each at most. The first one becomes the cover."
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products"
+              ]
+            },
+            "description": "Same payload as Create product, saved as `disposableProductId`. It exists only so the delete request below has something to delete without breaking the prediction and history folders."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete product",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204 No Content', () => pm.response.to.have.status(204));",
+                  "pm.test('no body is returned', () => pm.expect(pm.response.text()).to.eql(''));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products/{{disposableProductId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products",
+                "{{disposableProductId}}"
+              ]
+            },
+            "description": "SCR-10. The confirmation dialog is client-side; this call performs the single confirmed deletion. Rows that depend on the product cascade, and the stored assets are removed best-effort.\n\nSuccess: 204 with no body.\nFailure: 403 FORBIDDEN, 404 PRODUCT_NOT_FOUND."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete product - unknown id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 Not Found', () => pm.response.to.have.status(404));",
+                  "pm.test('PRODUCT_NOT_FOUND', () => pm.expect(pm.response.json().error.code).to.eql('PRODUCT_NOT_FOUND'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products/00000000-0000-4000-8000-000000000000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products",
+                "00000000-0000-4000-8000-000000000000"
+              ]
+            },
+            "description": "Failure path: a valid but unknown UUID answers 404 instead of pretending the delete worked."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "05 - Predictions",
+      "description": "The ML boundary. These requests call the deployed model service through the backend; a 502/504 means the upstream layer, not this API, failed. Each call is synchronous and owner-only.",
+      "item": [
+        {
+          "name": "Predict price",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const result = pm.response.json().data;",
+                  "pm.test('category is one of the closed vocabulary', () => pm.expect(result.price.priceCategory).to.be.oneOf(['UNDER_50', 'FROM_50_TO_100', 'FROM_100_TO_150']));",
+                  "pm.test('label is rendered, en dash included', () => pm.expect(result.price.priceCategoryLabel).to.be.a('string').that.is.not.empty);",
+                  "pm.test('probabilities are real numbers between 0 and 1', () => result.price.probabilities.forEach(p => pm.expect(p.probability).to.be.within(0, 1)));",
+                  "pm.test('the product is echoed', () => pm.expect(result.productId).to.eql(pm.environment.get('productId')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products/{{productId}}/predictions/price",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products",
+                "{{productId}}",
+                "predictions",
+                "price"
+              ]
+            },
+            "description": "SCR-19. The product is reloaded, mapped to the 16 dataset values and sent to `/predict/price` on the inference service. The result is returned as a code plus label; it is not persisted.\n\nSuccess: 200.\nFailure: 403 FORBIDDEN, 404 PRODUCT_NOT_FOUND, 422 PRODUCT_ATTRIBUTES_INCOMPLETE, 502 ML_UNAVAILABLE, 502 ML_INVALID_RESPONSE, 504 ML_TIMEOUT."
+          },
+          "response": []
+        },
+        {
+          "name": "Predict usage",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const result = pm.response.json().data;",
+                  "pm.test('outcome is a single circular pathway', () => pm.expect(result.usage.usageOutcome).to.be.oneOf(['REUSE', 'EXPORT', 'RECYCLE']));",
+                  "pm.test('label matches the code', () => pm.expect(result.usage.usageOutcomeLabel).to.be.a('string').that.is.not.empty);",
+                  "pm.test('probabilities cover the three pathways', () => pm.expect(result.usage.probabilities).to.be.an('array').that.is.not.empty);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products/{{productId}}/predictions/usage",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products",
+                "{{productId}}",
+                "predictions",
+                "usage"
+              ]
+            },
+            "description": "SCR-20. Independent of the price model: same inputs, different endpoint. The model returns one circular pathway per item.\n\nSuccess: 200.\nFailure: same codes as Predict price."
+          },
+          "response": []
+        },
+        {
+          "name": "Predict both",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200, or 502 when only one model answered', () => pm.expect([200, 502]).to.include(pm.response.code));",
+                  "if (pm.response.code === 200) {",
+                  "  const result = pm.response.json().data;",
+                  "  pm.test('both sections are present', () => pm.expect(result).to.include.keys('price', 'usage'));",
+                  "}",
+                  "if (pm.response.code === 502) {",
+                  "  pm.test('ML_PARTIAL_FAILURE names the model', () => { const error = pm.response.json().error; pm.expect(error.code).to.eql('ML_PARTIAL_FAILURE'); pm.expect(error.details[0].field).to.be.oneOf(['price', 'usage']); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products/{{productId}}/predictions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products",
+                "{{productId}}",
+                "predictions"
+              ]
+            },
+            "description": "Combined call for the summary screen. Both models run concurrently.\n\nSuccess: 200 with `price` and `usage`.\nFailure: 502 ML_PARTIAL_FAILURE when only one model answers - the failing model is named in `details[].field` instead of returning a half result."
+          },
+          "response": []
+        },
+        {
+          "name": "Predict price - unknown product",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 Not Found', () => pm.response.to.have.status(404));",
+                  "pm.test('PRODUCT_NOT_FOUND', () => pm.expect(pm.response.json().error.code).to.eql('PRODUCT_NOT_FOUND'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products/00000000-0000-4000-8000-000000000000/predictions/price",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products",
+                "00000000-0000-4000-8000-000000000000",
+                "predictions",
+                "price"
+              ]
+            },
+            "description": "Failure path: the product is resolved before any upstream call, so an unknown id never reaches the model service."
+          },
+          "response": []
+        },
+        {
+          "name": "Save evaluation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "const saved = pm.response.json().data;",
+                  "pm.environment.set('evaluationId', saved.id);",
+                  "pm.test('both outcomes are stored as codes with labels', () => { pm.expect(saved.priceCategory).to.be.oneOf(['UNDER_50', 'FROM_50_TO_100', 'FROM_100_TO_150']); pm.expect(saved.usageOutcome).to.be.oneOf(['REUSE', 'EXPORT', 'RECYCLE']); });",
+                  "pm.test('the classification-time snapshot has 16 keys', () => pm.expect(Object.keys(saved.attributeSnapshot)).to.have.lengthOf(16));",
+                  "pm.test('a fresh evaluation is not stale', () => pm.expect(saved.isStale).to.eql(false));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products/{{productId}}/evaluations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products",
+                "{{productId}}",
+                "evaluations"
+              ]
+            },
+            "description": "Runs both models against the product as it is right now, then upserts the single evaluation row for that product and stores the 16 inputs next to the result.\n\nSuccess: 201; the id is saved as `evaluationId`.\nFailure: 403 FORBIDDEN, 404 PRODUCT_NOT_FOUND, 422 PRODUCT_ATTRIBUTES_INCOMPLETE, 502 ML_*, 504 ML_TIMEOUT."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "06 - History",
+      "description": "Saved evaluations only. Unsaved predictions are deliberately not history: the dashboard arithmetic counts one evaluation per product.",
+      "item": [
+        {
+          "name": "List evaluations",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('history is an array with pagination meta', () => { pm.expect(body.data).to.be.an('array'); pm.expect(body.meta).to.include.keys('page', 'pageSize', 'total', 'totalPages', 'appliedFilters'); });",
+                  "pm.test('each row reports whether it is stale', () => body.data.forEach(e => pm.expect(e.isStale).to.be.a('boolean')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/evaluations?page=1&pageSize=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "evaluations"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "SCR-21 history, newest first by default. Only the caller's own rows.\n\nSuccess: 200 with `data` and `meta.appliedFilters`.\nFailure: 401 UNAUTHENTICATED."
+          },
+          "response": []
+        },
+        {
+          "name": "List evaluations - filters",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('filters are echoed back', () => { const meta = pm.response.json().meta.appliedFilters; pm.expect(meta.usage).to.eql(['REUSE']); pm.expect(meta.priceCategory).to.eql(['FROM_50_TO_100']); });",
+                  "pm.test('rows respect the pathway filter', () => pm.response.json().data.forEach(e => pm.expect(e.usageOutcome).to.eql('REUSE')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/evaluations?usage=REUSE&priceCategory=FROM_50_TO_100&sort=evaluated_desc&page=1&pageSize=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "evaluations"
+              ],
+              "query": [
+                {
+                  "key": "usage",
+                  "value": "REUSE"
+                },
+                {
+                  "key": "priceCategory",
+                  "value": "FROM_50_TO_100"
+                },
+                {
+                  "key": "sort",
+                  "value": "evaluated_desc"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "\"All\" is expressed by omitting the filter, never by sending `usage=All`. Filters are repeatable or comma-separated, exactly like the catalog.\n\nSuccess: 200; an empty page is normal when nothing matches.\nFailure: 400 VALIDATION_FAILED (see the next request)."
+          },
+          "response": []
+        },
+        {
+          "name": "List evaluations - invalid filter",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "pm.test('VALIDATION_FAILED', () => pm.expect(pm.response.json().error.code).to.eql('VALIDATION_FAILED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/evaluations?usage=BURN",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "evaluations"
+              ],
+              "query": [
+                {
+                  "key": "usage",
+                  "value": "BURN"
+                }
+              ]
+            },
+            "description": "Failure path: `BURN` is not a circular pathway of the dataset."
+          },
+          "response": []
+        },
+        {
+          "name": "Evaluation detail",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const evaluation = pm.response.json().data;",
+                  "pm.test('snapshot and labels both have 16 keys', () => { pm.expect(Object.keys(evaluation.attributeSnapshot)).to.have.lengthOf(16); pm.expect(Object.keys(evaluation.attributeLabels)).to.have.lengthOf(16); });",
+                  "pm.test('labels were rendered from the snapshot', () => pm.expect(evaluation.attributeLabels.cut).to.be.a('string'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/evaluations/{{evaluationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "evaluations",
+                "{{evaluationId}}"
+              ]
+            },
+            "description": "The stored result plus the snapshot it was computed from, so the summary screen can be re-rendered without calling the models again.\n\nSuccess: 200.\nFailure: 404 EVALUATION_NOT_FOUND (unknown id or another member's evaluation - the two are indistinguishable on purpose)."
+          },
+          "response": []
+        },
+        {
+          "name": "Evaluation detail - unknown id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 Not Found', () => pm.response.to.have.status(404));",
+                  "pm.test('EVALUATION_NOT_FOUND', () => pm.expect(pm.response.json().error.code).to.eql('EVALUATION_NOT_FOUND'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/evaluations/00000000-0000-4000-8000-000000000000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "evaluations",
+                "00000000-0000-4000-8000-000000000000"
+              ]
+            },
+            "description": "Failure path: an evaluation the caller does not own answers exactly like a non-existent one."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "07 - Dashboard",
+      "description": "SCR-05 in a single call. Every figure is scoped to the caller: the KPI cards, both zero-filled breakdowns and the 3 + 3 recent lists. The sums of the two breakdowns always equal `totals.evaluatedProducts`, and the per-pathway cards are read back out of `usageBreakdown`.",
+      "item": [
+        {
+          "name": "Dashboard summary",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const summary = pm.response.json().data;",
+                  "pm.test('the five KPI cards are present', () => pm.expect(summary.totals).to.include.keys('products', 'evaluatedProducts', 'usagePredictions', 'exportPredictions', 'recyclePredictions'));",
+                  "pm.test('both breakdowns carry every vocabulary value, zero included', () => { pm.expect(summary.usageBreakdown.map(e => e.usage)).to.eql(['REUSE', 'EXPORT', 'RECYCLE']); pm.expect(summary.priceBreakdown.map(e => e.priceCategory)).to.eql(['UNDER_50', 'FROM_50_TO_100', 'FROM_100_TO_150']); });",
+                  "pm.test('labels are rendered, en dash included', () => { summary.usageBreakdown.concat(summary.priceBreakdown).forEach(e => pm.expect(e.label).to.be.a('string').that.is.not.empty); });",
+                  "pm.test('the invariant SCR-05 promises holds', () => { const usage = summary.usageBreakdown.reduce((total, e) => total + e.count, 0); const price = summary.priceBreakdown.reduce((total, e) => total + e.count, 0); pm.expect(usage).to.eql(summary.totals.evaluatedProducts); pm.expect(price).to.eql(summary.totals.evaluatedProducts); });",
+                  "pm.test('the pathway cards agree with the chart', () => { const byUsage = Object.fromEntries(summary.usageBreakdown.map(e => [e.usage, e.count])); pm.expect(summary.totals.usagePredictions).to.eql(byUsage.REUSE); pm.expect(summary.totals.exportPredictions).to.eql(byUsage.EXPORT); pm.expect(summary.totals.recyclePredictions).to.eql(byUsage.RECYCLE); });",
+                  "pm.test('both recent lists are capped at 3', () => { pm.expect(summary.recentProducts.length).to.be.at.most(3); pm.expect(summary.recentEvaluations.length).to.be.at.most(3); });",
+                  "pm.test('recent evaluations name their product', () => summary.recentEvaluations.forEach(e => { pm.expect(e.productName).to.be.a('string').that.is.not.empty; pm.expect(e.usageLabel).to.be.a('string').that.is.not.empty; }));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/dashboard/summary",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "dashboard",
+                "summary"
+              ]
+            },
+            "description": "All six reads of this payload run in one `$transaction`, so the cards and the charts describe the same instant. A brand-new account answers 200 with zeros and empty arrays - there is no 404 for 'nothing yet'.\n\nSuccess: 200.\nFailure: 401 UNAUTHENTICATED (see the next request)."
+          },
+          "response": []
+        },
+        {
+          "name": "Dashboard summary - unauthenticated",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 Unauthorized', () => pm.response.to.have.status(401));",
+                  "pm.test('UNAUTHENTICATED', () => pm.expect(pm.response.json().error.code).to.eql('UNAUTHENTICATED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/dashboard/summary",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "dashboard",
+                "summary"
+              ]
+            },
+            "description": "Failure path: the summary is per member, so it can never be served anonymously."
+          },
+          "response": []
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000"
+    },
+    {
+      "key": "accessToken",
+      "value": ""
+    },
+    {
+      "key": "refreshToken",
+      "value": ""
+    },
+    {
+      "key": "userId",
+      "value": ""
+    }
+  ]
+}

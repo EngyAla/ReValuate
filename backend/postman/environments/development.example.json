@@ -1,0 +1,18 @@
+{
+  "id": "a8b4f2c1-5e3d-4a90-b0c6-7def8a1b2c34",
+  "name": "Smart Thrift Store - Development (example)",
+  "values": [
+    { "key": "baseUrl", "value": "http://localhost:3000", "type": "default", "enabled": true },
+    { "key": "accessToken", "value": "", "type": "secret", "enabled": true },
+    { "key": "refreshToken", "value": "", "type": "secret", "enabled": true },
+    { "key": "userId", "value": "", "type": "default", "enabled": true },
+    { "key": "registerEmail", "value": "nour.ahmed@example.com", "type": "default", "enabled": true },
+    { "key": "registerPassword", "value": "Thrift2026", "type": "secret", "enabled": true },
+    { "key": "newPassword", "value": "Thrift2027", "type": "secret", "enabled": true },
+    { "key": "resetToken", "value": "", "type": "secret", "enabled": true },
+    { "key": "productId", "value": "", "type": "default", "enabled": true },
+    { "key": "disposableProductId", "value": "", "type": "default", "enabled": true },
+    { "key": "evaluationId", "value": "", "type": "default", "enabled": true }
+  ],
+  "_postman_variable_scope": "environment"
+}

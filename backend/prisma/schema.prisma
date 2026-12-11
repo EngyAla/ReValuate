@@ -1,0 +1,181 @@
+// ReValuate backend - Prisma 7 schema
+// Scope: F-00 (foundation), F-01..F-04 (authentication), F-05..F-06 (profile),
+// F-07..F-13 (catalog + product management), F-18..F-22 (predictions and saved
+// evaluations). The 16 model attributes are ordinary columns on `products`.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// A member of the platform. Every account is both buyer and seller; there is
+/// no role concept in the MVP (see docs/open-questions.md OQ-31).
+model User {
+  id           String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  fullName     String @map("full_name") @db.VarChar(80)
+  /// Stored lower-cased; uniqueness is enforced on the normalised value.
+  email        String @unique @db.VarChar(254)
+  /// bcrypt hash. Never serialised to any API response.
+  passwordHash String @map("password_hash") @db.VarChar(255)
+
+  city    String? @db.VarChar(80)
+  country String? @db.VarChar(60)
+
+  /// Cloudinary delivery URL and the public id required to delete/replace it.
+  profileImageUrl      String? @map("profile_image_url") @db.VarChar(512)
+  profileImagePublicId String? @map("profile_image_public_id") @db.VarChar(255)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  refreshTokens       RefreshToken[]
+  passwordResetTokens PasswordResetToken[]
+  products            Product[]
+  evaluations         Evaluation[]
+
+  @@map("users")
+}
+
+/// One issued refresh session. Only a SHA-256 hash of the opaque token is
+/// stored, so a database leak cannot be replayed as a valid session.
+model RefreshToken {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+
+  userId String @map("user_id") @db.Uuid
+
+  /// SHA-256 hex digest of the opaque refresh token (64 chars).
+  tokenHash  String  @unique @map("token_hash") @db.VarChar(64)
+  /// Reflects the "Remember me" checkbox and selects the TTL that was applied.
+  rememberMe Boolean @default(false) @map("remember_me")
+
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+/// Single-use password reset token. Only a SHA-256 hash is stored.
+model PasswordResetToken {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+
+  userId String @map("user_id") @db.Uuid
+
+  /// SHA-256 hex digest of the opaque reset token (64 chars).
+  tokenHash String @unique @map("token_hash") @db.VarChar(64)
+
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("password_reset_tokens")
+}
+
+/// A clothing item listed by a member. Columns 1..16 are exactly the inputs the
+/// two ML models consume; `name` and the images are listing metadata and are
+/// never sent to the model (see docs/api-specification.md §7).
+model Product {
+  id      String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ownerId String @map("owner_id") @db.Uuid
+
+  /// Product-management field; NOT one of the 16 model inputs.
+  name String @db.VarChar(120)
+
+  // --- The 16 model inputs ------------------------------------------------
+  // Closed vocabularies are validated against src/catalog/catalog.constants.ts.
+  // They are stored as the dataset labels the model expects, so no token to
+  // label translation can drift. `colors` and `cut` are multi-select.
+  category   String   @db.VarChar(20)
+  brand      String   @db.VarChar(60)
+  type       String   @db.VarChar(40)
+  size       String   @db.VarChar(20)
+  season     String   @db.VarChar(20)
+  material   String   @db.VarChar(90)
+  colors     String[]
+  cut        String[]
+  pattern    String   @db.VarChar(40)
+  trend      String   @db.VarChar(20)
+  styleHoles Boolean  @map("style_holes")
+  condition  Int      @db.SmallInt
+  stains     String   @db.VarChar(20)
+  smell      String   @db.VarChar(20)
+  pilling    Int      @db.SmallInt
+  holes      String   @db.VarChar(20)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  owner      User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  images     ProductImage[]
+  evaluation Evaluation?
+
+  @@index([ownerId, createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
+  @@index([category])
+  @@index([type])
+  @@index([brand])
+  @@index([size])
+  @@index([condition])
+  @@map("products")
+}
+
+/// One uploaded listing photo. The bytes live in Cloudinary; only the delivery
+/// URL and the public id needed to delete the asset are stored here.
+model ProductImage {
+  id        String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  productId String @map("product_id") @db.Uuid
+
+  url       String @db.VarChar(512)
+  publicId  String @map("public_id") @db.VarChar(255)
+  mimeType  String @map("mime_type") @db.VarChar(40)
+  sizeBytes Int    @map("size_bytes")
+
+  /// 0 is the cover shown in listings.
+  sortOrder Int      @map("sort_order") @db.SmallInt
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, sortOrder])
+  @@map("product_images")
+}
+
+/// A saved prediction pair (price category + circular pathway) for one product.
+/// This is what "Save Evaluation" writes and what the Prediction History screen
+/// reads. At most one current row per product, so the dashboard arithmetic
+/// (evaluated products = sum of both breakdowns) stays valid.
+model Evaluation {
+  id        String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  productId String @unique @map("product_id") @db.Uuid
+
+  /// Denormalised owner: every read path is "the caller's evaluations".
+  userId String @map("user_id") @db.Uuid
+
+  priceCategory String @map("price_category") @db.VarChar(20)
+  usageOutcome  String @map("usage_outcome") @db.VarChar(20)
+
+  /// The exact 16 inputs used at classification time, so a later product edit
+  /// can be detected as "this result is stale" instead of silently displayed.
+  attributeSnapshot Json @map("attribute_snapshot") @db.JsonB
+
+  evaluatedAt DateTime @default(now()) @map("evaluated_at") @db.Timestamptz(3)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, evaluatedAt(sort: Desc)])
+  @@map("evaluations")
+}
